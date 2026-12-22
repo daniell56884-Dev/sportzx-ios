@@ -1,0 +1,57 @@
+name: Build SportzX iOS
+
+# Builds the app on a GitHub-hosted macOS runner and uploads an UNSIGNED .ipa.
+# Your sideloading tool (SideStore / Sideloadly) signs it with your own Apple ID
+# at install time, so this workflow needs no Apple certificates or secrets.
+#
+# Layout assumption: the ios-app folder IS the repository root (so this file sits
+# at <repo>/.github/workflows/ios.yml and project.yml sits at <repo>/project.yml).
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Unit-test StreamKit engine
+        working-directory: Packages/StreamKit
+        run: swift test
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build (unsigned) for device
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project SportzX.xcodeproj \
+            -scheme SportzX \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
+          echo "App: $APP"
+          rm -rf Payload && mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry SportzX-unsigned.ipa Payload
+          ls -lh SportzX-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SportzX-unsigned-ipa
+          path: SportzX-unsigned.ipa
+          if-no-files-found: error
