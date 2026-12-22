@@ -65,11 +65,20 @@ public actor URLSessionHTTPClient: HTTPClient {
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
         if let maxBytes, maxBytes > 0 { req.setValue("bytes=0-\(maxBytes - 1)", forHTTPHeaderField: "Range") }
 
-        let (data, resp) = try await session.data(for: req)
+        let (bytes, resp) = try await session.bytes(for: req)
         guard let http = resp as? HTTPURLResponse else { throw HTTPError.invalidResponse }
         var hdrs: [String: String] = [:]
         for (k, v) in http.allHeaderFields { hdrs["\(k)"] = "\(v)" }
-        let body = (maxBytes == 0) ? Data() : (maxBytes.map { data.prefix($0) }.map(Data.init) ?? data)
+        // Stop at the cap ourselves: servers may ignore Range, and a live stream never ends.
+        let cap = maxBytes ?? .max
+        var body = Data()
+        if cap > 0 {
+            for try await byte in bytes {
+                body.append(byte)
+                if body.count >= cap { break }
+            }
+        }
+        bytes.task.cancel()
         return HTTPResponse(status: http.statusCode, headers: hdrs, body: body)
     }
 

@@ -2,20 +2,38 @@ import SwiftUI
 import StreamKit
 
 struct ContentView: View {
-    @EnvironmentObject var model: AppModel
+    @State private var tab = Self.initialTab
 
     var body: some View {
-        TabView {
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "demoScreen") == "detail" {
+            NavigationStack { ChannelDetailView(channel: AppModel.demoChannels[0]) }
+        } else { tabs }
+        #else
+        tabs
+        #endif
+    }
+
+    private static var initialTab: String {
+        #if DEBUG
+        return UserDefaults.standard.string(forKey: "demoScreen") ?? "home"
+        #else
+        return "home"
+        #endif
+    }
+
+    private var tabs: some View {
+        TabView(selection: $tab) {
             HomeView()
-                .tabItem { Label("Home", systemImage: "house.fill") }
+                .tabItem { Label("Home", systemImage: "house.fill") }.tag("home")
             LiveView()
-                .tabItem { Label("Live", systemImage: "dot.radiowaves.left.and.right") }
+                .tabItem { Label("Live", systemImage: "dot.radiowaves.left.and.right") }.tag("live")
             CategoriesView()
-                .tabItem { Label("Categories", systemImage: "square.grid.2x2.fill") }
+                .tabItem { Label("Categories", systemImage: "square.grid.2x2.fill") }.tag("categories")
             FavoritesView()
-                .tabItem { Label("Favorites", systemImage: "star.fill") }
+                .tabItem { Label("Favorites", systemImage: "star.fill") }.tag("favorites")
             SourcesView()
-                .tabItem { Label("Sources", systemImage: "antenna.radiowaves.left.and.right") }
+                .tabItem { Label("Sources", systemImage: "antenna.radiowaves.left.and.right") }.tag("sources")
         }
         .tint(Theme.brand)
     }

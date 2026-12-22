@@ -32,7 +32,22 @@ final class AppModel: ObservableObject {
 
     // MARK: Loading
 
-    func load() async { await reload() }
+    func load() async {
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "demoChannels") { channels = Self.demoChannels; return }
+        #endif
+        await reload()
+    }
+
+    #if DEBUG
+    /// Placeholder channels for simulator screenshots. Never compiled into Release.
+    static let demoChannels: [DiscoveredChannel] = (1...24).map { n in
+        let url = URL(string: "https://example.com/demo\(n).m3u8")!
+        return DiscoveredChannel(id: "demo-\(n)", name: "Demo Channel \(n)",
+                                 category: ["Sports", "News", "Movies"][n % 3],
+                                 streams: [StreamRef(url: url, proto: .hls)], sourceID: "demo")
+    }
+    #endif
 
     private func reload() async {
         channels = await store.allChannels()

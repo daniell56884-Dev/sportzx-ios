@@ -53,3 +53,22 @@ final class DeduplicatorTests: XCTestCase {
         XCTAssertEqual(Deduplicator().merge([a, b]).count, 1)
     }
 }
+
+final class SourceStoreTests: XCTestCase {
+    func testChannelsFileNameIsStableAcrossLaunches() {
+        // Fixed FNV-1a vector: a per-process hash would fail this.
+        XCTAssertEqual(SourceStore.channelsFileName("a"), "channels-af63dc4c8601ec8c.json")
+    }
+
+    func testChannelsSurviveReload() async {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let source = Source(name: "S", url: URL(string: "https://h.example.com/l.m3u")!,
+                            type: .m3uPlaylist, discoveryMethod: .userProvided)
+        let store = SourceStore(directory: dir)
+        await store.upsert(source)
+        await store.setChannels([DiscoveredChannel(id: "alpha", name: "Alpha", sourceID: source.id)],
+                                sourceID: source.id)
+        let reloaded = await SourceStore(directory: dir).allChannels()
+        XCTAssertEqual(reloaded.map(\.name), ["Alpha"])
+    }
+}

@@ -29,6 +29,16 @@ harvest third-party streams, and it never bypasses auth, DRM, or paywalls.
   message on failure (never a silent dead player). DASH is flagged as unsupported by
   AVPlayer (needs a licensed DASH player).
 
+## iPhone Duo
+
+- CI builds with **Xcode 27.3 / iOS 27.3 SDK**. Apple gives an app the Duo's entire
+  screen only when it is built with the iOS 27.1 SDK or later.
+- Card grids split evenly around the fold, and channel detail puts artwork and
+  controls on opposite sides of it (`SportzX/FoldLayout.swift`).
+- Layout follows size classes and the system's reserved regions, not hard-coded
+  screen sizes, so it adapts to both displays and Split View.
+- CI launches the app on the iPhone Duo simulator and uploads `duo-screenshots`.
+
 ## Layout
 
 ```
@@ -72,7 +82,7 @@ your sideloader signs it with your Apple ID at install.
 ```bash
 brew install xcodegen
 cd Packages/StreamKit && swift test   # engine tests
-cd .. && xcodegen generate && open SportzX.xcodeproj
+cd ../.. && xcodegen generate && open SportzX.xcodeproj
 ```
 
 ## Add your sources

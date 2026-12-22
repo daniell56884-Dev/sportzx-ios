@@ -65,7 +65,7 @@ public struct M3UParser {
 
     private func parseExtInf(_ s: String) -> PendingEntry {
         // Format: <duration> <attr="v" attr="v" ...>,<Display Name>
-        // The display name is everything after the LAST comma that is not inside quotes.
+        // The display name is everything after the FIRST comma that is not inside quotes.
         let (attrPart, name) = splitNameFromAttributes(s)
         let attrs = parseAttributes(attrPart)
         var entry = PendingEntry(name: name.isEmpty ? (attrs["tvg-name"] ?? "Unknown") : name)
@@ -77,15 +77,15 @@ public struct M3UParser {
 
     private func splitNameFromAttributes(_ s: String) -> (String, String) {
         var inQuotes = false
-        var lastComma: String.Index? = nil
+        var firstComma: String.Index? = nil
         var i = s.startIndex
         while i < s.endIndex {
             let c = s[i]
             if c == "\"" { inQuotes.toggle() }
-            else if c == "," && !inQuotes { lastComma = i }
+            else if c == "," && !inQuotes { firstComma = i; break }
             i = s.index(after: i)
         }
-        guard let comma = lastComma else { return (s, "") }
+        guard let comma = firstComma else { return (s, "") }
         let attrs = String(s[..<comma])
         let name = String(s[s.index(after: comma)...]).trimmingCharacters(in: .whitespaces)
         return (attrs, name)

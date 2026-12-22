@@ -5,7 +5,6 @@ import StreamKit
 
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.horizontalSizeClass) private var hSize
     @State private var query = ""
     @State private var selectedCategory: String? = nil
 
@@ -15,13 +14,10 @@ struct HomeView: View {
         return list
     }
 
-    // Larger cards (so more fit intentionally) on the wide / open-fold canvas.
-    private var gridColumns: [GridItem] {
-        [GridItem(.adaptive(minimum: hSize == .regular ? 240 : 160), spacing: 16)]
-    }
 
     var body: some View {
         NavigationStack {
+            GeometryReader { proxy in
             ScrollView {
                 if model.isEmpty {
                     EmptyStateHint().padding(.top, 60)
@@ -49,12 +45,9 @@ struct HomeView: View {
                             }.padding(.horizontal)
                         }.padding(.top, 8)
                     }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 16)], spacing: 16) {
-                        ForEach(results) { ch in
-                            NavigationLink(value: ch) { ChannelCard(channel: ch) }.buttonStyle(.plain)
-                        }
-                    }.padding()
+                    ChannelGrid(channels: results, width: proxy.size.width, fold: proxy.verticalFold)
                 }
+            }
             }
             .brandBackground()
             .navigationTitle("SportzX")
@@ -72,10 +65,7 @@ struct LiveView: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
         NavigationStack {
-            List(model.channels) { ch in
-                NavigationLink(value: ch) { ChannelRow(channel: ch) }
-            }
-            .scrollContentBackground(.hidden)
+            ChannelCollection(channels: model.channels)
             .brandBackground()
             .navigationTitle("Live TV")
             .navigationDestination(for: DiscoveredChannel.self) { ChannelDetailView(channel: $0) }
@@ -113,10 +103,7 @@ struct CategoryChannelsView: View {
     let category: String
     @EnvironmentObject var model: AppModel
     var body: some View {
-        List(model.channels(in: category)) { ch in
-            NavigationLink(value: ch) { ChannelRow(channel: ch) }
-        }
-        .scrollContentBackground(.hidden)
+        ChannelCollection(channels: model.channels(in: category))
         .brandBackground()
         .navigationTitle(category)
         .navigationDestination(for: DiscoveredChannel.self) { ChannelDetailView(channel: $0) }
@@ -129,10 +116,7 @@ struct FavoritesView: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
         NavigationStack {
-            List(model.favoriteChannels) { ch in
-                NavigationLink(value: ch) { ChannelRow(channel: ch) }
-            }
-            .scrollContentBackground(.hidden)
+            ChannelCollection(channels: model.favoriteChannels)
             .brandBackground()
             .navigationTitle("Favorites")
             .navigationDestination(for: DiscoveredChannel.self) { ChannelDetailView(channel: $0) }
@@ -172,7 +156,7 @@ struct SourcesView: View {
                 }
 
                 Section("Public directories (opt-in)") {
-                    ForEach(model.registry, id: \.id) { entry in
+                    ForEach(model.registry.entries) { entry in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(entry.name).font(.subheadline.bold())
                             Text(entry.note).font(.caption).foregroundStyle(.secondary)
@@ -250,60 +234,80 @@ struct ChannelDetailView: View {
     @State private var playing = false
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 16).fill(Theme.card).aspectRatio(16/9, contentMode: .fit)
-                    Image(systemName: "sportscourt.fill").font(.system(size: 54)).foregroundStyle(Theme.brand.opacity(0.75))
-                }
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(channel.name).font(.title2.bold())
-                        Text(channel.category ?? "Uncategorized").foregroundStyle(.secondary)
+        GeometryReader { proxy in
+            ScrollView {
+                if let fold = proxy.verticalFold {
+                    // Open iPhone Duo: artwork on one side of the fold, details on the other.
+                    HStack(alignment: .top, spacing: 0) {
+                        artwork.padding(.leading).frame(width: fold.minX)
+                        Color.clear.frame(width: fold.width, height: 1)
+                        details.padding(.trailing).frame(width: proxy.size.width - fold.maxX)
                     }
-                    Spacer()
-                    VStack(alignment: .trailing) {
-                        HStack(spacing: 6) { AvailabilityDot(status: channel.availability); Text(channel.availabilityLabel) }
-                        Text(channel.protoLabel).font(.caption).foregroundStyle(.secondary)
-                    }.font(.caption)
+                    .padding(.vertical)
+                } else if proxy.size.width >= 700 {
+                    HStack(alignment: .top, spacing: 24) { artwork; details }.padding()
+                } else {
+                    VStack(spacing: 16) { artwork; details }.padding()
                 }
-
-                Button {
-                    model.markWatched(channel); playing = true
-                } label: {
-                    Label(channel.primaryStreamURL == nil ? "No stream available" : "Play",
-                          systemImage: "play.fill")
-                        .frame(maxWidth: .infinity).padding()
-                        .background(Theme.brand, in: RoundedRectangle(cornerRadius: 12))
-                        .foregroundStyle(.black)
-                }
-                .disabled(channel.primaryStreamURL == nil)
-
-                Button { model.toggleFavorite(channel) } label: {
-                    Label(model.isFavorite(channel) ? "Remove from Favorites" : "Add to Favorites",
-                          systemImage: model.isFavorite(channel) ? "star.slash" : "star")
-                        .frame(maxWidth: .infinity).padding()
-                        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
-                }.tint(Theme.brand)
-
-                if channel.streams.count > 1 {
-                    SectionHeader("Alternate streams (\(channel.streams.count))")
-                    ForEach(channel.streams) { s in
-                        HStack {
-                            AvailabilityDot(status: s.availability)
-                            Text(s.url.host ?? s.url.absoluteString).font(.caption).lineLimit(1)
-                            Spacer()
-                            Text(s.proto.rawValue.uppercased()).font(.caption2).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }.padding()
+            }
         }
         .brandBackground()
         .navigationTitle(channel.name)
         .navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(isPresented: $playing) {
             if let url = channel.primaryStreamURL { PlayerView(title: channel.name, url: url) }
+        }
+    }
+
+    private var artwork: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 16).fill(Theme.card).aspectRatio(16/9, contentMode: .fit)
+            Image(systemName: "sportscourt.fill").font(.system(size: 54)).foregroundStyle(Theme.brand.opacity(0.75))
+        }
+    }
+
+    private var details: some View {
+        VStack(spacing: 16) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(channel.name).font(.title2.bold())
+                    Text(channel.category ?? "Uncategorized").foregroundStyle(.secondary)
+                }
+                Spacer()
+                VStack(alignment: .trailing) {
+                    HStack(spacing: 6) { AvailabilityDot(status: channel.availability); Text(channel.availabilityLabel) }
+                    Text(channel.protoLabel).foregroundStyle(.secondary)
+                }.font(.caption)
+            }
+
+            Button {
+                model.markWatched(channel); playing = true
+            } label: {
+                Label(channel.primaryStreamURL == nil ? "No stream available" : "Play", systemImage: "play.fill")
+                    .frame(maxWidth: .infinity).padding()
+                    .background(Theme.brand, in: RoundedRectangle(cornerRadius: 12))
+                    .foregroundStyle(.black)
+            }
+            .disabled(channel.primaryStreamURL == nil)
+
+            Button { model.toggleFavorite(channel) } label: {
+                Label(model.isFavorite(channel) ? "Remove from Favorites" : "Add to Favorites",
+                      systemImage: model.isFavorite(channel) ? "star.slash" : "star")
+                    .frame(maxWidth: .infinity).padding()
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+            }.tint(Theme.brand)
+
+            if channel.streams.count > 1 {
+                SectionHeader("Streams (\(channel.streams.count))")
+                ForEach(channel.streams) { s in
+                    HStack {
+                        AvailabilityDot(status: s.availability)
+                        Text(s.url.host ?? s.url.absoluteString).font(.caption).lineLimit(1)
+                        Spacer()
+                        Text(s.proto.rawValue.uppercased()).font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+            }
         }
     }
 }

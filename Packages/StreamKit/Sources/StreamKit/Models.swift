@@ -77,11 +77,12 @@ public struct DiscoveredChannel: Codable, Hashable, Sendable, Identifiable {
         self.streams = streams; self.sourceID = sourceID; self.attributes = attributes
     }
 
-    /// Stable identity used for dedup: normalized name + primary stream host/path.
+    /// Stable identity used for dedup: the normalized name, so the same channel from
+    /// different hosts merges into one entry with several streams. Falls back to the
+    /// stream when a name has no letters or digits.
     public static func makeID(name: String, primaryStream: URL?) -> String {
         let n = Normalizer.channelName(name)
-        let s = primaryStream.map { Normalizer.streamKey($0) } ?? ""
-        return "\(n)|\(s)"
+        return n.isEmpty ? (primaryStream.map { Normalizer.streamKey($0) } ?? "") : n
     }
 }
 

@@ -26,7 +26,7 @@ def stream_key(url):
     return f"{p.netloc.lower()}{p.path.lower()}"
 
 def make_id(name, url):
-    return f"{channel_name(name)}|{stream_key(url) if url else ''}"
+    return channel_name(name) or (stream_key(url) if url else "")
 
 def proto_for(url):
     path = urlsplit(url).path.lower()
@@ -42,7 +42,9 @@ def split_name(s):
     in_q = False; last = None
     for i, c in enumerate(s):
         if c == '"': in_q = not in_q
-        elif c == "," and not in_q: last = i
+        elif c == "," and not in_q:
+            last = i
+            break
     if last is None: return s, ""
     return s[:last], s[last + 1:].strip()
 

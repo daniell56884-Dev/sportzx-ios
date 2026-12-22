@@ -79,7 +79,14 @@ public actor SourceStore {
 
     private var sourcesFile: URL { directory.appendingPathComponent("sources.json") }
     private func channelsFile(_ id: String) -> URL {
-        directory.appendingPathComponent("channels-\(id.hashValue).json")
+        directory.appendingPathComponent(Self.channelsFileName(id))
+    }
+
+    /// FNV-1a. `hashValue` can't be used here: Swift reseeds it on every launch, so
+    /// saved channels would never be found again.
+    static func channelsFileName(_ id: String) -> String {
+        let hash = id.utf8.reduce(UInt64(0xcbf29ce484222325)) { ($0 ^ UInt64($1)) &* 0x100000001b3 }
+        return "channels-\(String(hash, radix: 16)).json"
     }
 
     private func persistSources() {
