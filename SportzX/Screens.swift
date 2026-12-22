@@ -5,6 +5,7 @@ import StreamKit
 
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.horizontalSizeClass) private var hSize
     @State private var query = ""
     @State private var selectedCategory: String? = nil
 
@@ -12,6 +13,11 @@ struct HomeView: View {
         var list = model.search(query)
         if let c = selectedCategory { list = list.filter { $0.category == c } }
         return list
+    }
+
+    // Larger cards (so more fit intentionally) on the wide / open-fold canvas.
+    private var gridColumns: [GridItem] {
+        [GridItem(.adaptive(minimum: hSize == .regular ? 240 : 160), spacing: 16)]
     }
 
     var body: some View {
