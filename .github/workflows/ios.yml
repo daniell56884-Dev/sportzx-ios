@@ -14,7 +14,9 @@ on:
 
 jobs:
   build:
-    runs-on: macos-14
+    # Intel macOS image (Xcode 15 / iOS 17 SDK). Avoids the arm64 runner
+    # config that some accounts are not entitled to use.
+    runs-on: macos-13
     steps:
       - uses: actions/checkout@v4
 
