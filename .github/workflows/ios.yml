@@ -16,9 +16,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Fast feedback on the more widely available macOS 26 machines.
+  # Fast feedback on Intel machines, a separate pool from the busy Apple-silicon ones.
   engine-tests:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -28,7 +28,7 @@ jobs:
   # Catches compile errors early. Publishes no IPA: a build made with this older
   # SDK would not get the full iPhone Duo screen.
   compile-check:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
