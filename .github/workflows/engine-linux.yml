@@ -1,0 +1,17 @@
+name: Engine tests (Linux)
+
+# StreamKit is plain Swift, so its tests don't need a Mac.
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: swift:latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swift test
+        working-directory: Packages/StreamKit

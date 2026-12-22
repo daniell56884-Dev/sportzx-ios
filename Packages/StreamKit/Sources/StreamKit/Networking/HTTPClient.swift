@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking   // URLSession lives here on Linux
+#endif
 
 public struct HTTPResponse: Sendable {
     public let status: Int
@@ -65,12 +68,14 @@ public actor URLSessionHTTPClient: HTTPClient {
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
         if let maxBytes, maxBytes > 0 { req.setValue("bytes=0-\(maxBytes - 1)", forHTTPHeaderField: "Range") }
 
-        let (bytes, resp) = try await session.bytes(for: req)
-        guard let http = resp as? HTTPURLResponse else { throw HTTPError.invalidResponse }
-        var hdrs: [String: String] = [:]
-        for (k, v) in http.allHeaderFields { hdrs["\(k)"] = "\(v)" }
         // Stop at the cap ourselves: servers may ignore Range, and a live stream never ends.
         let cap = maxBytes ?? .max
+        #if canImport(FoundationNetworking)
+        // Linux has no URLSession.bytes. Only the unit tests run there, with a mock client.
+        let (data, resp) = try await session.data(for: req)
+        let body = Data(data.prefix(cap))
+        #else
+        let (bytes, resp) = try await session.bytes(for: req)
         var body = Data()
         if cap > 0 {
             for try await byte in bytes {
@@ -79,6 +84,10 @@ public actor URLSessionHTTPClient: HTTPClient {
             }
         }
         bytes.task.cancel()
+        #endif
+        guard let http = resp as? HTTPURLResponse else { throw HTTPError.invalidResponse }
+        var hdrs: [String: String] = [:]
+        for (k, v) in http.allHeaderFields { hdrs["\(k)"] = "\(v)" }
         return HTTPResponse(status: http.statusCode, headers: hdrs, body: body)
     }
 
