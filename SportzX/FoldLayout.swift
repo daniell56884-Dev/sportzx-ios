@@ -5,9 +5,11 @@ extension GeometryProxy {
     /// Where the iPhone Duo fold crosses this view, or nil on other devices, on the
     /// outer display, and before iOS 27.1. Includes the fold while the device is flat.
     var foldFrame: CGRect? {
+        #if compiler(>=6.4)   // Xcode 27; older SDKs do not have this API
         if #available(iOS 27.1, *) {
             return reservedRegions(kind: .division, options: [.includeInactive]).first?.frame
         }
+        #endif
         return nil
     }
 
