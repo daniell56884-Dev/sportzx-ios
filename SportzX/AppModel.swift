@@ -17,6 +17,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var discoveryReport: CrawlReport?
     @Published private(set) var discoveryLoading = false
     @Published var discoveryError: String?
+    @Published private(set) var backendDiscoveryStatus: String?
+    @Published private(set) var backendDiscoveryFindings: [BackendDiscoveryFinding] = []
+    @Published private(set) var backendDiscoveryLoading = false
+    @Published var backendDiscoveryError: String?
 
     let registry = DiscoveryRegistry.default
     private let engine: StreamEngine
@@ -98,6 +102,47 @@ final class AppModel: ObservableObject {
             discoveryError = "Discovery failed: \(error)"
         }
         discoveryLoading = false
+    }
+
+    // MARK: Remote browser discovery
+
+    /// Submits an approved-host job to the separately hosted Playwright service
+    /// and polls for persisted findings. The service, not the phone, runs Chromium.
+    func runBackendDiscovery(baseURL: String, apiKey: String, query: String,
+                             approvedHosts: Set<String>) async {
+        guard !approvedHosts.isEmpty else {
+            backendDiscoveryError = "Approve at least one exact hostname before starting browser inspection."
+            return
+        }
+        backendDiscoveryLoading = true
+        backendDiscoveryError = nil
+        backendDiscoveryFindings = []
+        backendDiscoveryStatus = "Connecting"
+        do {
+            let client = try BackendDiscoveryClient(baseURL: baseURL, apiKey: apiKey)
+            let created = try await client.createJob(query: query, approvedHosts: approvedHosts)
+            backendDiscoveryStatus = created.status
+            var completed = false
+            for _ in 0..<120 {
+                let snapshot = try await client.job(id: created.id)
+                backendDiscoveryStatus = snapshot.status
+                if snapshot.status == "completed" {
+                    backendDiscoveryFindings = try await client.findings(jobID: created.id)
+                    completed = true
+                    break
+                }
+                if snapshot.status == "failed" {
+                    throw BackendDiscoveryClient.ClientError.server(500, snapshot.error ?? "Discovery job failed.")
+                }
+                try await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+            if !completed {
+                throw BackendDiscoveryClient.ClientError.server(408, "The job is still running. Check the backend job history.")
+            }
+        } catch {
+            backendDiscoveryError = error.localizedDescription
+        }
+        backendDiscoveryLoading = false
     }
 
     // MARK: Sources
