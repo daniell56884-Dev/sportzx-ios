@@ -4,8 +4,8 @@ import StreamKit
 /// The app's view-model. Bridges the StreamKit engine (actors) to SwiftUI on the
 /// main actor, and owns favorites / recently-watched (persisted locally).
 ///
-/// Channels come only from sources the user adds, opt-in public directories, or
-/// provider APIs they configure — never from autonomous crawling.
+/// Channels come from configured sources. The discovery workspace separately
+/// searches and inspects explicitly approved public domains.
 @MainActor
 final class AppModel: ObservableObject {
     @Published private(set) var channels: [DiscoveredChannel] = []
@@ -14,6 +14,9 @@ final class AppModel: ObservableObject {
     @Published var lastError: String?
     @Published private(set) var favorites: Set<String>
     @Published private(set) var recent: [String]          // channel ids, most-recent first
+    @Published private(set) var discoveryReport: CrawlReport?
+    @Published private(set) var discoveryLoading = false
+    @Published var discoveryError: String?
 
     let registry = DiscoveryRegistry.default
     private let engine: StreamEngine
@@ -28,6 +31,11 @@ final class AppModel: ObservableObject {
         self.engine = StreamEngine(store: store)
         self.favorites = Set(UserDefaults.standard.stringArray(forKey: "sportzx.favorites") ?? [])
         self.recent = UserDefaults.standard.stringArray(forKey: "sportzx.recent") ?? []
+        let reportURL = dir.appendingPathComponent("discovery-report.json")
+        if let data = try? Data(contentsOf: reportURL),
+           let report = try? JSONDecoder().decode(CrawlReport.self, from: data) {
+            self.discoveryReport = report
+        }
     }
 
     // MARK: Loading
@@ -59,6 +67,41 @@ final class AppModel: ObservableObject {
         _ = await engine.refreshAll()
         await reload()
         loading = false
+    }
+
+    // MARK: Autonomous web discovery
+
+    /// Search for candidate pages and inspect only exact hostnames the user has
+    /// explicitly approved. Results are persisted locally for later review.
+    func runWebDiscovery(query: String, apiKey: String, approvedHosts: Set<String>) async {
+        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedKey.isEmpty else {
+            discoveryError = "Enter a Brave Search API key to enable web discovery."
+            return
+        }
+        guard !approvedHosts.isEmpty else {
+            discoveryError = "Approve at least one exact hostname before crawling. Search candidates will still be listed."
+            // Search-only preview: an empty allowlist intentionally fetches no candidate pages.
+        }
+        discoveryLoading = true
+        discoveryError = nil
+        let http = URLSessionHTTPClient(minIntervalPerHost: 1.5, respectRobots: true)
+        let search = BraveWebSearchProvider(http: http, apiKey: trimmedKey)
+        let crawler = WebCrawler(http: http, searchProvider: search)
+        let policy = CrawlPolicy(allowedHosts: approvedHosts, maxPages: 60, maxDepth: 2, maxPageBytes: 750_000)
+        do {
+            let report = try await crawler.discover(query: query, policy: policy, limit: 20)
+            discoveryReport = report
+            let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+                ?? FileManager.default.temporaryDirectory
+            let directory = base.appendingPathComponent("StreamKit", isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let data = try JSONEncoder().encode(report)
+            try data.write(to: directory.appendingPathComponent("discovery-report.json"), options: .atomic)
+        } catch {
+            discoveryError = "Discovery failed: \(error)"
+        }
+        discoveryLoading = false
     }
 
     // MARK: Sources
