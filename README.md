@@ -107,3 +107,18 @@ Open the **Sources** tab:
 Add a `SourceAdapter` (see `Adapters/SourceAdapter.swift`) for a new authorized
 source type — the app isn't rewritten. Adapters must use the provided `HTTPClient`
 (robots + rate limits) and must never bypass authentication, DRM, or paywalls.
+
+
+## Phase 2 discovery backend
+
+The repository now includes a separately runnable FastAPI + Playwright discovery
+service under `backend/`. It keeps the Brave Search credential server-side,
+creates persistent discovery jobs, inspects approved public pages in Chromium,
+records player hints and observable media references, and exposes job/findings
+API endpoints. The service is intentionally separate from the iOS app so browser
+automation does not run on the phone.
+
+See [backend/README.md](backend/README.md) for setup, Docker usage, API examples,
+and the security boundary. The backend is not yet connected to the iOS Discover
+screen; the current Swift discovery flow remains available. Backend tests run in
+the dedicated Discovery backend tests GitHub Actions workflow.
