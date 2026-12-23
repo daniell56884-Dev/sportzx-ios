@@ -1,9 +1,10 @@
 # SportzX Discovery Backend
 
-A separately runnable FastAPI + Playwright service for search-backed inspection of
-public pages on exact hostnames explicitly approved by the operator.
+A separately runnable FastAPI + Playwright service. It uses Tavily Search to
+find candidate pages, then inspects only exact hostnames explicitly approved
+by the operator.
 
-## Run locally
+## Configure and run locally
 
 ```bash
 cd backend
@@ -13,9 +14,14 @@ python -m venv .venv
 pip install -r requirements.txt
 playwright install chromium
 cp .env.example .env
-# Set BRAVE_SEARCH_API_KEY before submitting discovery jobs.
+# Set TAVILY_API_KEY and a long random DISCOVERY_API_KEY in the environment.
 uvicorn app.main:app --reload --port 8080
 ```
+
+Get a Tavily API key at https://app.tavily.com/. Tavily currently offers
+1,000 free API credits each month without requiring a credit card. The key
+belongs only in the backend environment; never put it in the iOS app or commit
+it to Git.
 
 The API is available at `http://127.0.0.1:8080`; interactive docs are at
 `/docs`. Set `DISCOVERY_API_KEY` and send it as `X-API-Key` before exposing
@@ -32,10 +38,10 @@ docker run --rm -p 8080:8080 --env-file .env -v sportzx-data:/data sportzx-disco
 ## API
 
 - `GET /health` — liveness check.
-- `POST /jobs` — queue a search and inspect approved results.
+- `POST /jobs` — submit a Tavily search and inspect approved results.
 - `GET /jobs` — recent jobs.
 - `GET /jobs/{id}` — job state.
-- `GET /jobs/{id}/findings` — persisted findings.
+- `GET /jobs/{id}/findings` — persisted inspection findings.
 
 Example request:
 
@@ -43,12 +49,16 @@ Example request:
 {"query":"public sports broadcast player technology","approved_hosts":["example.org"],"limit":10}
 ```
 
-The Brave key is held by the backend and is never sent to the iOS app. Search
-results outside the exact approved-host list are stored as candidates only and
-are not crawled. Browser requests to other hosts are blocked. Query strings and
-fragments are stripped before URLs are persisted to avoid storing session tokens.
+Tavily is called from the backend using its Search REST API. The full search
+response is processed in memory; raw provider payloads, titles, snippets, and
+scores are not written to SQLite. Only URLs whose exact hostname is on the
+approved list are sent to the browser inspector. The approved page URL and
+derived inspection findings are stored so the app can show the results.
+Query strings and fragments are stripped before URLs are persisted to avoid
+retaining session tokens. Existing legacy candidate-result rows are dropped
+during database initialization.
 
-## Safety boundary
+## Safety boundary and limitations
 
 The service does not attempt to bypass authentication, DRM, paywalls, CAPTCHA,
 geo-restrictions, or other access controls. It respects `robots.txt`, rejects
@@ -57,7 +67,9 @@ the approved exact hostname. Media references are technical observations, not
 claims of authorization or playback compatibility. It does not download media
 segments or expose a stream relay.
 
-The browser worker is intentionally a first vertical slice: it inspects search
-result pages but does not yet recursively follow page links, run recurring
-schedules, or perform device-side AVPlayer compatibility tests. Those remain
-separate integration tasks.
+The browser worker is a first vertical slice: it inspects Tavily search-result
+pages but does not yet recursively follow page links, run recurring schedules,
+or perform device-side AVPlayer compatibility tests. Those remain separate
+engineering tasks. The browser request policy currently blocks third-party
+hosts, which can prevent some pages from loading all of their scripts or player
+assets; findings should be treated as best-effort observations.
