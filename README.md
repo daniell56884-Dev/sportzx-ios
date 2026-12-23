@@ -3,8 +3,10 @@
 A clean SwiftUI app (iOS 17+) for `com.sportzx.live`, built from the ground up,
 backed by **StreamKit** — an extensible IPTV/HLS aggregation engine. Channels come
 from sources **you add, opt into, or configure** (your own playlists, a provider
-API you run, or opt-in public directories). It does **not** crawl the web or
-harvest third-party streams, and it never bypasses auth, DRM, or paywalls.
+API you run, or opt-in public directories). StreamKit now also includes a bounded
+web-discovery API for inspecting explicitly approved public websites; the current
+SwiftUI app does not yet expose that API in its interface. It never bypasses auth,
+DRM, paywalls, or other access controls.
 
 > This is your own app against sources you are authorized to use. You are
 > responsible for the licensing/legality of any source you add; the engine
@@ -20,6 +22,12 @@ harvest third-party streams, and it never bypasses auth, DRM, or paywalls.
   not-checked) **without downloading media**; persistent source store with
   provenance, confidence, last-verified, and error history; opt-in public directory
   registry; refresh.
+- **Scoped web discovery API:** optional Brave Search integration, exact-host allowlisting,
+  bounded same-host HTML crawling, link extraction, video/iframe detection, common
+  player hints, and public HLS/DASH/progressive reference detection. Cross-domain
+  media references are recorded as evidence only and are not fetched. Search results
+  outside the allowlist are reported but never crawled. This package API is not yet
+  wired into the SwiftUI interface.
 - **App UI:** Home (search + category chips + recently-watched + grid), Live TV,
   Categories, Favorites, and a **Sources** tab to add playlists, enable opt-in
   directories, see per-source health, toggle, refresh, and remove. Channel detail
