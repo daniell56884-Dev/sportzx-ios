@@ -43,7 +43,8 @@ harvest third-party streams, and it never bypasses auth, DRM, or paywalls.
 
 ```
 project.yml                         XcodeGen project (app + local package)
-.github/workflows/ios.yml           CI: swift test + build unsigned IPA (macOS runner)
+.github/workflows/ios.yml           CI: tests, unsigned IPA, iPhone Duo check (macOS)
+.github/workflows/engine-linux.yml  CI: engine tests and app syntax check (Linux)
 tools/make_icon.py                  Regenerate the app icon (optional)
 tools/verify_streamkit.py           Portable algorithm check (parsers/dedup) — runs anywhere
 Packages/StreamKit/                 The engine (Swift package)
@@ -58,16 +59,17 @@ SportzX/                            The iOS app
 
 - **Engine algorithms** are verified portably here: `python tools/verify_streamkit.py`
   mirrors the exact parse/normalize/dedup rules against the test fixtures (13/13).
-- **Swift unit tests** run on CI / a Mac: `cd Packages/StreamKit && swift test`
+- **Swift unit tests** run on Linux and Mac CI: `cd Packages/StreamKit && swift test`
   (parser metadata, dedup/merge, validator availability + no-false-positives, and an
   end-to-end engine test with a mock HTTP client).
-- The iOS app itself (and device playback) must be built with Xcode on macOS — there
-  is no iOS toolchain on Windows, so the app Swift was syntax-checked but **not
-  compiled** where it was generated; the first CI run / Xcode build is the real test.
+- **The app** compiles on CI with Xcode 26. The Xcode 27.3 build, which includes the
+  iPhone Duo layout code, runs in the `ipa` and `duo-simulator` jobs; check the latest
+  run for their status.
+- Playback on a real device has to be tested by hand.
 
 ## Build it on GitHub (no Mac needed)
 
-The workflow runs `swift test`, then builds an **unsigned IPA** on a macOS runner;
+The workflow runs the tests and builds an **unsigned IPA** on a macOS runner;
 your sideloader signs it with your Apple ID at install.
 
 1. Push **the contents of this `ios-app` folder as the repo root** (so `project.yml`
