@@ -14,7 +14,7 @@ python -m venv .venv
 pip install -r requirements.txt
 playwright install chromium
 cp .env.example .env
-# Set TAVILY_API_KEY and a long random DISCOVERY_API_KEY in the environment.
+# Edit .env with TAVILY_API_KEY and a long random DISCOVERY_API_KEY.
 uvicorn app.main:app --reload --port 8080
 ```
 
