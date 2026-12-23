@@ -97,7 +97,14 @@ public struct CrawlPolicy: Sendable {
     public func permits(_ url: URL) -> Bool {
         guard let scheme = url.scheme?.lowercased(),
               scheme == "https" || scheme == "http",
-              let host = url.host?.lowercased() else { return false }
+              url.user == nil, url.password == nil,
+              let host = url.host?.lowercased(),
+              host != "localhost",
+              !host.hasSuffix(".localhost"),
+              !host.hasSuffix(".local"),
+              !host.contains(":"),
+              host.range(of: #"^[0-9.]+$"#, options: .regularExpression) == nil
+        else { return false }
         return allowedHosts.contains(host)
     }
 }
