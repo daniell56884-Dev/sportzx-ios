@@ -1,142 +1,125 @@
 import SwiftUI
 import StreamKit
 
-/// Tavily-backed search and remote browser inspection workspace.
-/// The Tavily credential stays on the backend; the app sends only its backend
-/// authentication key and the exact hostnames approved by the operator.
+/// On-device web discovery. Search and bounded public-page inspection run on
+/// the iPhone; the Tavily credential is stored only in iOS Keychain.
 struct DiscoveryView: View {
     @EnvironmentObject private var model: AppModel
-    @AppStorage("sportzx.discoveryBackendURL") private var backendURL = "http://127.0.0.1:8080"
-    @AppStorage("sportzx.discoveryBackendAPIKey") private var backendAPIKey = ""
-    @State private var query = "public sports streaming websites"
-    @State private var approvedHostsText = ""
+    @State private var tavilyKey = ""
+    @State private var query = "official live sports streaming services"
     @State private var category = "Sports"
 
-    private static let categories = ["Sports", "News", "Movies", "Series", "Entertainment", "Kids",
-                                     "Music", "Documentary", "Education", "Religious", "Weather"]
+    private static let categories = [
+        "Sports", "News", "Movies", "Series", "Entertainment", "Kids",
+        "Music", "Documentary", "Education", "Religious", "Weather"
+    ]
 
-    private var approvedHosts: Set<String> {
-        Set(approvedHostsText
-            .split(whereSeparator: { $0 == "," || $0.isNewline })
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-            .filter { !$0.isEmpty })
+    private var effectiveQuery: String {
+        let value = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? "official streaming services for \(category.lowercased())" : value
     }
 
     var body: some View {
         Form {
-            Section("Suggest sites by category") {
+            Section {
+                Label("Runs entirely on this iPhone", systemImage: "iphone")
+                    .font(.headline)
+                Text("SportzX searches the public web, then checks a limited number of result pages locally. No PC, FastAPI server, Docker, or Playwright host is required.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section("Search categories") {
                 Picker("Category", selection: $category) {
                     ForEach(Self.categories, id: \.self) { Text($0) }
                 }
-                Button("Search the web for \(category) sites") {
-                    Task { await model.suggestSites(baseURL: backendURL, apiKey: backendAPIKey, category: category) }
-                }
-                .disabled(model.backendDiscoveryLoading)
-                ForEach(model.siteSuggestions) { site in
-                    Toggle(isOn: approval(of: site.host)) {
-                        Text(site.host).font(.footnote.monospaced())
-                    }
-                    .tint(Theme.brand)
-                }
-                Text("Suggestions are unreviewed search results. Turn on only sites you know are allowed to show these streams.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
-            Section("Tavily search") {
-                TextField("Discovery query", text: $query, axis: .vertical)
+                TextField("What do you want to find?", text: $query, axis: .vertical)
                     .lineLimit(1...3)
-                Text("Search runs on your backend using its TAVILY_API_KEY. Your Tavily credential is never placed in the iOS app.")
+                Text("Search any topic within the selected category. Results can include official services, broadcasters, free ad-supported services, and public provider pages.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
-            Section("Approved crawl hostnames") {
-                TextEditor(text: $approvedHostsText)
-                    .frame(minHeight: 80)
-                    .font(.footnote.monospaced())
-                Text("Enter exact hostnames, one per line. Example: example.org. Subdomains are not implicitly approved. Only matching search results are inspected.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
-            Section("Discovery backend") {
-                TextField("Backend URL", text: $backendURL)
+            Section("Tavily Search") {
+                SecureField("Tavily API key", text: $tavilyKey)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                SecureField("Backend API key (if configured)", text: $backendAPIKey)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                Text("The backend runs Chromium and JavaScript inspection. Configure TAVILY_API_KEY and DISCOVERY_API_KEY in the backend environment. The backend API key is separate from your Tavily key.")
+                Text("Your key is saved in this device's Keychain and sent directly from the iPhone to Tavily over HTTPS. It is not sent to SportzX servers.")
                     .font(.caption).foregroundStyle(.secondary)
                 Button {
-                    Task {
-                        await model.runBackendDiscovery(
-                            baseURL: backendURL,
-                            apiKey: backendAPIKey,
-                            query: query,
-                            approvedHosts: approvedHosts
-                        )
-                    }
+                    Task { await model.runOnDeviceDiscovery(query: effectiveQuery, apiKey: tavilyKey) }
                 } label: {
-                    Label(model.backendDiscoveryLoading ? "Searching and inspecting…" : "Search with Tavily and inspect approved hosts",
+                    Label(model.webDiscoveryLoading ? "Searching and inspecting…" : "Find sources",
                           systemImage: "magnifyingglass")
                 }
-                .disabled(model.backendDiscoveryLoading ||
-                          query.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 ||
-                          approvedHosts.isEmpty)
-                if let status = model.backendDiscoveryStatus {
-                    LabeledContent("Job status", value: status.capitalized)
+                .disabled(model.webDiscoveryLoading || tavilyKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if model.webDiscoveryLoading {
+                    ProgressView("Searching the web on this device…")
                 }
-                if let error = model.backendDiscoveryError {
+                if let error = model.webDiscoveryError {
                     Text(error).font(.caption).foregroundStyle(.red)
                 }
             }
 
-            if !model.backendDiscoveryFindings.isEmpty {
-                Section("Inspection findings · \(model.backendDiscoveryFindings.count)") {
-                    ForEach(model.backendDiscoveryFindings) { finding in
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(finding.title.isEmpty ? finding.pageUrl : finding.title)
-                                .font(.subheadline.weight(.semibold))
-                            Text(finding.pageUrl)
-                                .font(.caption.monospaced()).textSelection(.enabled)
-                            if let status = finding.statusCode {
-                                Text("HTTP \(status)").font(.caption2).foregroundStyle(.secondary)
+            if let report = model.webDiscoveryReport {
+                Section("Web results · \(report.searchCandidates.count)") {
+                    if report.searchCandidates.isEmpty {
+                        Text("No results were returned. Try a broader query.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(Array(report.searchCandidates.enumerated()), id: \.element.url) { index, candidate in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(alignment: .top) {
+                                Text(candidate.title.isEmpty ? (candidate.url.host ?? "Web result") : candidate.title)
+                                    .font(.subheadline.weight(.semibold))
+                                Spacer(minLength: 4)
+                                Text("#\(index + 1)")
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(.secondary)
                             }
-                            if !finding.playerHints.isEmpty {
-                                Text("Player hints: " + finding.playerHints.joined(separator: ", "))
+                            if !candidate.snippet.isEmpty {
+                                Text(candidate.snippet)
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Link(destination: candidate.url) {
+                                Label(candidate.url.host ?? candidate.url.absoluteString,
+                                      systemImage: "safari")
                                     .font(.caption)
                             }
-                            ForEach(finding.mediaReferences) { media in
-                                Label("\(media.format.uppercased()) · \(URL(string: media.url)?.host ?? "unknown host")",
-                                      systemImage: "film")
-                                    .font(.caption).textSelection(.enabled)
-                            }
-                            if !finding.iframeUrls.isEmpty {
-                                Text("\(finding.iframeUrls.count) embedded frame(s)")
+                            if let finding = report.findings.first(where: { $0.pageURL == candidate.url }) {
+                                HStack(spacing: 8) {
+                                    if finding.containsVideoElement {
+                                        Label("Video element", systemImage: "video")
+                                    }
+                                    if finding.containsIframe {
+                                        Label("Embedded frame", systemImage: "rectangle.on.rectangle")
+                                    }
+                                    if !finding.playerHints.isEmpty {
+                                        Text(finding.playerHints.joined(separator: ", "))
+                                    }
+                                }
+                                .font(.caption2).foregroundStyle(.secondary)
+                            } else {
+                                Text("Page not inspected (site may block automated access or disallow crawling).")
                                     .font(.caption2).foregroundStyle(.secondary)
-                            }
-                            if let error = finding.error {
-                                Text(error).font(.caption).foregroundStyle(.orange)
                             }
                         }
                         .padding(.vertical, 4)
                     }
+                }
+
+                Section("Inspection summary") {
+                    LabeledContent("Public pages inspected", value: "\(report.findings.count)")
+                    LabeledContent("Media URLs extracted", value: "None")
+                    Text("SportzX identifies public pages and visible player indicators only. It does not extract stream URLs, defeat DRM, bypass subscriptions, or establish that a site is licensed. Open a result to review its provider and access terms.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
         }
         .scrollContentBackground(.hidden)
         .brandBackground()
         .navigationTitle("Discover")
-    }
-
-    /// Adds or removes a suggested host in the approved list below.
-    private func approval(of host: String) -> Binding<Bool> {
-        Binding(
-            get: { approvedHosts.contains(host) },
-            set: { approve in
-                var hosts = approvedHosts
-                if approve { hosts.insert(host) } else { hosts.remove(host) }
-                approvedHostsText = hosts.sorted().joined(separator: "\n")
-            })
+        .task {
+            if tavilyKey.isEmpty { tavilyKey = DiscoveryKeychain.read() }
+            model.restoreOnDeviceDiscoveryReport()
+        }
     }
 }
