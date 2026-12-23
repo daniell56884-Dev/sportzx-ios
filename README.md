@@ -3,8 +3,7 @@
 A clean SwiftUI app (iOS 17+) for `com.sportzx.live`, built from the ground up,
 backed by **StreamKit** — an extensible IPTV/HLS aggregation engine. Channels come
 from sources **you add, opt into, or configure** (your own playlists, a provider
-API you run, or opt-in public directories). StreamKit now includes a bounded web-discovery API and the iOS app exposes it in a dedicated Discovery tab. The app can search with a Brave Search API key, list candidate pages, and crawl pages only on exact hostnames the user explicitly approves. It never bypasses auth,
-DRM, paywalls, or other access controls.
+API you run, or opt-in public directories). The iOS app exposes a Tavily-backed web-discovery workspace in a dedicated Discovery tab. Search runs on a separately hosted backend; only exact hostnames the operator explicitly approves are inspected. The Tavily API key remains server-side. It never bypasses auth, DRM, paywalls, or other access controls.
 
 > This is your own app against sources you are authorized to use. You are
 > responsible for the licensing/legality of any source you add; the engine
@@ -20,12 +19,11 @@ DRM, paywalls, or other access controls.
   not-checked) **without downloading media**; persistent source store with
   provenance, confidence, last-verified, and error history; opt-in public directory
   registry; refresh.
-- **Scoped web discovery API:** optional Brave Search integration, exact-host allowlisting,
-  bounded same-host HTML crawling, link extraction, video/iframe detection, common
-  player hints, and public HLS/DASH/progressive reference detection. Cross-domain
-  media references are recorded as evidence only and are not fetched. Search results
-  outside the allowlist are reported but never crawled. This package API is not yet
-  wired into the SwiftUI interface.
+- **Scoped web discovery backend:** Tavily Search integration, exact-host allowlisting,
+  bounded public-page inspection in Playwright/Chromium, video/iframe detection,
+  common player hints, and HLS/DASH/progressive reference detection. Raw Tavily
+  search payloads, titles, snippets, and scores are not persisted. Only approved
+  hostnames are inspected; media references are observations and are not fetched.
 - **App UI:** Home (search + category chips + recently-watched + grid), Live TV,
   Categories, Favorites, and a **Sources** tab to add playlists, enable opt-in
   directories, see per-source health, toggle, refresh, and remove. Channel detail
@@ -109,14 +107,16 @@ source type — the app isn't rewritten. Adapters must use the provided `HTTPCli
 (robots + rate limits) and must never bypass authentication, DRM, or paywalls.
 
 
-## Phase 2 discovery backend
+## Tavily discovery backend
 
-The repository now includes a separately runnable FastAPI + Playwright discovery
-service under `backend/`. It keeps the Brave Search credential server-side,
-creates persistent discovery jobs, inspects approved public pages in Chromium,
-records player hints and observable media references, and exposes job/findings
-API endpoints. The service is intentionally separate from the iOS app so browser
-automation does not run on the phone.
+The repository includes a separately runnable FastAPI + Playwright service under
+`backend/`. It searches with Tavily, inspects only explicitly approved exact
+hostnames in Chromium, records player hints and observable media references,
+and exposes job/findings API endpoints. The Tavily API key is configured only
+on the backend as `TAVILY_API_KEY`; it is never stored in the iOS app.
 
 See [backend/README.md](backend/README.md) for setup, Docker usage, API examples,
-and the security boundary. The Discover screen now includes a remote browser-inspection section. Configure the backend URL and optional API key there; the Brave key remains server-side. The original local Swift discovery flow remains available alongside it. Backend tests run in the dedicated Discovery backend tests GitHub Actions workflow.
+and the security boundary. In the Discovery tab, configure the backend URL and
+its optional `DISCOVERY_API_KEY`, then approve exact hostnames before running
+a search. Backend tests run in the dedicated Discovery backend tests GitHub
+Actions workflow.
