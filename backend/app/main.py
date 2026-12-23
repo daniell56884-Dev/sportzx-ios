@@ -91,7 +91,8 @@ class JobRequest(BaseModel):
 def clean_url(raw: str) -> str | None:
     try:
         parts = urlsplit(raw)
-        if parts.scheme not in ("http", "https") or not parts.hostname:
+        if (parts.scheme not in ("http", "https") or not parts.hostname
+                or parts.username is not None or parts.password is not None):
             return None
         # Never retain query strings or fragments: they can contain session tokens.
         return urlunsplit((parts.scheme, parts.netloc, parts.path or "/", "", ""))
