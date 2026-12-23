@@ -12,11 +12,15 @@ struct PlayerView: View {
     let url: URL
     @Environment(\.dismiss) private var dismiss
     @State private var status: String?
+    @State private var showsTitle = true
+    /// Off: the whole picture, with bars where shapes differ. On: no bars, edges cropped.
+    /// On iPhone Duo's inner screen, a 16:9 stream loses about a fifth of its width.
+    @AppStorage("playerFillsScreen") private var fillsScreen = false
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            AVPlayerContainer(url: url, onStatus: { status = $0 })
+            AVPlayerContainer(url: url, fillsScreen: fillsScreen, onStatus: { status = $0 })
                 .ignoresSafeArea()
             if let status {
                 VStack(spacing: 10) {
@@ -26,17 +30,37 @@ struct PlayerView: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            Button { dismiss() } label: {
-                Image(systemName: "xmark.circle.fill").font(.title2)
-                    .foregroundStyle(.white.opacity(0.85)).padding()
+            VStack(spacing: 0) {
+                Button { dismiss() } label: { controlIcon("xmark.circle.fill") }
+                    .accessibilityLabel("Close")
+                Button { fillsScreen.toggle() } label: {
+                    controlIcon(fillsScreen ? "arrow.down.right.and.arrow.up.left"
+                                            : "arrow.up.left.and.arrow.down.right")
+                }
+                .accessibilityLabel(fillsScreen ? "Show whole picture" : "Fill screen")
             }
         }
         .overlay(alignment: .topLeading) {
             Text(title).font(.headline).foregroundStyle(.white)
                 .padding(.horizontal, 12).padding(.vertical, 6)
                 .background(.black.opacity(0.4), in: Capsule()).padding()
+                .opacity(showsTitle ? 1 : 0)
+                .allowsHitTesting(false)
         }
         .statusBarHidden(true)
+        .persistentSystemOverlays(.hidden)
+        .task {
+            // Leave the picture clear once the viewer has seen what is playing.
+            try? await Task.sleep(for: .seconds(4))
+            withAnimation { showsTitle = false }
+        }
+    }
+
+    private func controlIcon(_ name: String) -> some View {
+        Image(systemName: name).font(.title2)
+            .foregroundStyle(.white.opacity(0.85))
+            .frame(width: 44, height: 44)
+            .padding(.horizontal, 6)
     }
 }
 
@@ -44,6 +68,7 @@ struct PlayerView: View {
 /// reports a user-facing message on playback failure (no silent dead player).
 private struct AVPlayerContainer: UIViewControllerRepresentable {
     let url: URL
+    let fillsScreen: Bool
     let onStatus: (String?) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(onStatus: onStatus) }
@@ -58,13 +83,17 @@ private struct AVPlayerContainer: UIViewControllerRepresentable {
         vc.player = player
         vc.allowsPictureInPicturePlayback = true
         vc.canStartPictureInPictureAutomaticallyFromInline = true
-        vc.videoGravity = .resizeAspect
+        vc.videoGravity = gravity
         context.coordinator.observe(item: item)
         player.play()
         return vc
     }
 
-    func updateUIViewController(_ vc: AVPlayerViewController, context: Context) {}
+    func updateUIViewController(_ vc: AVPlayerViewController, context: Context) {
+        if vc.videoGravity != gravity { vc.videoGravity = gravity }
+    }
+
+    private var gravity: AVLayerVideoGravity { fillsScreen ? .resizeAspectFill : .resizeAspect }
 
     static func dismantleUIViewController(_ vc: AVPlayerViewController, coordinator: Coordinator) {
         vc.player?.pause()
