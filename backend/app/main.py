@@ -14,9 +14,12 @@ from urllib.parse import urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
 
 import httpx
+from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from playwright.async_api import async_playwright
+
+load_dotenv()
 
 DB_PATH = os.getenv("DISCOVERY_DB_PATH", "./discovery.sqlite3")
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "")
