@@ -3,7 +3,7 @@
 A clean SwiftUI app (iOS 17+) for `com.sportzx.live`, built from the ground up,
 backed by **StreamKit** — an extensible IPTV/HLS aggregation engine. Channels come
 from sources **you add, opt into, or configure** (your own playlists, a provider
-API you run, or opt-in public directories). The iOS app exposes a Tavily-backed web-discovery workspace in a dedicated Discovery tab. Search runs on a separately hosted backend; only exact hostnames the operator explicitly approves are inspected. The Tavily API key remains server-side. It never bypasses auth, DRM, paywalls, or other access controls.
+API you run, or opt-in public directories). The iOS app exposes a Tavily-backed web-discovery workspace under Sources > Discover sites on the web. Search runs on a separately hosted backend; only exact hostnames the operator explicitly approves are inspected. The Tavily API key remains server-side. It never bypasses auth, DRM, paywalls, or other access controls.
 
 > This is your own app against sources you are authorized to use. You are
 > responsible for the licensing/legality of any source you add; the engine
@@ -116,7 +116,7 @@ and exposes job/findings API endpoints. The Tavily API key is configured only
 on the backend as `TAVILY_API_KEY`; it is never stored in the iOS app.
 
 See [backend/README.md](backend/README.md) for setup, Docker usage, API examples,
-and the security boundary. In the Discovery tab, configure the backend URL and
-its optional `DISCOVERY_API_KEY`, then approve exact hostnames before running
-a search. Backend tests run in the dedicated Discovery backend tests GitHub
+and the security boundary. In Sources > Discover sites on the web, configure the backend URL and
+its `DISCOVERY_API_KEY`. Pick a category to get site suggestions, then approve
+exact hostnames before running a search. Backend tests run in the dedicated Discovery backend tests GitHub
 Actions workflow.

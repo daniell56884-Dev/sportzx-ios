@@ -146,6 +146,14 @@ public enum Normalizer {
         return s.split(whereSeparator: { $0 == " " }).joined(separator: " ")
     }
 
+    /// Splits combined labels such as "Outdoor;Sports", so a channel appears in each.
+    public static func categories(_ raw: String?) -> [String] {
+        var seen = Set<String>()
+        return (raw ?? "").split(separator: ";")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && $0 != "Undefined" && seen.insert($0).inserted }
+    }
+
     /// Host + path (query stripped) lowercased — ignores volatile tokens in the query.
     public static func streamKey(_ url: URL) -> String {
         let host = (url.host ?? "").lowercased()

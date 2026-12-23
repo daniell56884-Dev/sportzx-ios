@@ -8,12 +8,16 @@ import StreamKit
 /// searches and inspects explicitly approved public domains.
 @MainActor
 final class AppModel: ObservableObject {
-    @Published private(set) var channels: [DiscoveredChannel] = []
+    @Published private(set) var channels: [DiscoveredChannel] = [] {
+        didSet { channelsByCategory = Self.groupByCategory(channels) }
+    }
+    private var channelsByCategory: [String: [DiscoveredChannel]] = [:]
     @Published private(set) var sources: [Source] = []
     @Published private(set) var loading = false
     @Published var lastError: String?
     @Published private(set) var favorites: Set<String>
     @Published private(set) var recent: [String]          // channel ids, most-recent first
+    @Published private(set) var siteSuggestions: [BackendSiteSuggestion] = []
     @Published private(set) var backendDiscoveryStatus: String?
     @Published private(set) var backendDiscoveryFindings: [BackendDiscoveryFinding] = []
     @Published private(set) var backendDiscoveryLoading = false
@@ -66,6 +70,22 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: Remote browser discovery
+
+    /// Asks the backend to search the web for sites in a category. The results are
+    /// only names to review; nothing is inspected until the user approves a site.
+    func suggestSites(baseURL: String, apiKey: String, category: String) async {
+        backendDiscoveryLoading = true
+        backendDiscoveryError = nil
+        siteSuggestions = []
+        do {
+            let client = try BackendDiscoveryClient(baseURL: baseURL, apiKey: apiKey)
+            siteSuggestions = try await client.suggestions(category: category)
+            if siteSuggestions.isEmpty { backendDiscoveryError = "No sites found for \(category)." }
+        } catch {
+            backendDiscoveryError = error.localizedDescription
+        }
+        backendDiscoveryLoading = false
+    }
 
     /// Submits an approved-host job to the separately hosted Playwright service
     /// and polls for persisted findings. The service, not the phone, runs Chromium.
@@ -140,8 +160,16 @@ final class AppModel: ObservableObject {
 
     // MARK: Derived
 
-    var categories: [String] { Array(Set(channels.compactMap(\.category))).sorted() }
-    func channels(in category: String) -> [DiscoveredChannel] { channels.filter { $0.category == category } }
+    var categories: [String] { channelsByCategory.keys.sorted() }
+    func channels(in category: String) -> [DiscoveredChannel] { channelsByCategory[category] ?? [] }
+
+    private static func groupByCategory(_ channels: [DiscoveredChannel]) -> [String: [DiscoveredChannel]] {
+        var groups: [String: [DiscoveredChannel]] = [:]
+        for channel in channels {
+            for name in Normalizer.categories(channel.category) { groups[name, default: []].append(channel) }
+        }
+        return groups
+    }
     var favoriteChannels: [DiscoveredChannel] { channels.filter { favorites.contains($0.id) } }
     var recentChannels: [DiscoveredChannel] { recent.compactMap { id in channels.first { $0.id == id } } }
     var isEmpty: Bool { channels.isEmpty }

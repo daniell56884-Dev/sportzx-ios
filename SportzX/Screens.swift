@@ -155,6 +155,12 @@ struct SourcesView: View {
                     }
                 }
 
+                Section("Find more") {
+                    NavigationLink { DiscoveryView() } label: {
+                        Label("Discover sites on the web", systemImage: "globe.americas.fill")
+                    }
+                }
+
                 Section("Public directories (opt-in)") {
                     ForEach(model.registry.entries) { entry in
                         VStack(alignment: .leading, spacing: 4) {

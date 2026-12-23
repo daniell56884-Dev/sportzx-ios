@@ -11,6 +11,16 @@ struct BackendJobSnapshot: Decodable {
     let error: String?
 }
 
+struct BackendSiteSuggestion: Decodable, Identifiable {
+    let host: String
+    let url: String
+    var id: String { host }
+}
+
+private struct BackendSuggestionRequest: Encodable {
+    let category: String
+}
+
 struct BackendMediaReference: Decodable, Identifiable {
     let url: String
     let format: String
@@ -54,6 +64,15 @@ struct BackendDiscoveryClient {
         self.baseURL = url
         self.apiKey = apiKey
         self.session = session
+    }
+
+    func suggestions(category: String) async throws -> [BackendSiteSuggestion] {
+        var request = URLRequest(url: endpoint("suggestions"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        addAuthentication(to: &request)
+        request.httpBody = try JSONEncoder().encode(BackendSuggestionRequest(category: category))
+        return try await send(request, as: [BackendSiteSuggestion].self)
     }
 
     func createJob(query: String, approvedHosts: Set<String>) async throws -> BackendJobCreated {

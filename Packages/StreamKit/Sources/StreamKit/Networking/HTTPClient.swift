@@ -118,31 +118,41 @@ public actor URLSessionHTTPClient: HTTPClient {
     }
 }
 
-/// Minimal robots.txt matcher (User-agent + Disallow prefixes).
+/// Minimal robots.txt matcher: the `*` group's Allow and Disallow path prefixes.
+/// The longest matching rule wins, and Allow wins a tie.
 public struct RobotsRules: Sendable {
-    private let disallow: [String]
-    public static let allowAll = RobotsRules(disallow: [])
-    private init(disallow: [String]) { self.disallow = disallow }
+    private let rules: [(allow: Bool, path: String)]
+    public static let allowAll = RobotsRules(rules: [])
+    private init(rules: [(allow: Bool, path: String)]) { self.rules = rules }
 
     public init(parsing text: String) {
         var applies = false
-        var rules: [String] = []
+        var inAgentLines = false
+        var rules: [(allow: Bool, path: String)] = []
         for rawLine in text.split(whereSeparator: \.isNewline) {
-            let line = rawLine.split(separator: "#").first.map(String.init)?
+            let line = rawLine.split(separator: "#", omittingEmptySubsequences: false).first.map(String.init)?
                 .trimmingCharacters(in: .whitespaces) ?? ""
             guard let colon = line.firstIndex(of: ":") else { continue }
             let field = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
             let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            switch field {
-            case "user-agent": applies = (value == "*")
-            case "disallow" where applies: if !value.isEmpty { rules.append(value) }
-            default: break
+            if field == "user-agent" {
+                // Consecutive User-agent lines share the rules that follow them.
+                applies = (inAgentLines && applies) || value == "*"
+                inAgentLines = true
+                continue
+            }
+            inAgentLines = false
+            if applies, !value.isEmpty, field == "allow" || field == "disallow" {
+                rules.append((field == "allow", value))
             }
         }
-        self.disallow = rules
+        self.rules = rules
     }
 
     public func allows(path: String, agent: String) -> Bool {
-        !disallow.contains { !$0.isEmpty && path.hasPrefix($0) }
+        let path = path.isEmpty ? "/" : path
+        let matches = rules.filter { path.hasPrefix($0.path) }
+        guard let longest = matches.map(\.path.count).max() else { return true }
+        return matches.contains { $0.allow && $0.path.count == longest }
     }
 }

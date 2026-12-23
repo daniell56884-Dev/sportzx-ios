@@ -24,8 +24,10 @@ belongs only in the backend environment; never put it in the iOS app or commit
 it to Git.
 
 The API is available at `http://127.0.0.1:8080`; interactive docs are at
-`/docs`. Set `DISCOVERY_API_KEY` and send it as `X-API-Key` before exposing
-the service beyond localhost. Keep the service behind a private network or
+`/docs`. To use it from a phone on the same network, set `DISCOVERY_API_KEY`, add
+`--host 0.0.0.0` to the `uvicorn` command, and enter this computer's network
+address in the app. Without a key, only requests from this computer are accepted,
+so Docker needs a key too. Keep the service behind a private network or
 authenticated reverse proxy in production.
 
 ## Docker
@@ -38,6 +40,7 @@ docker run --rm -p 8080:8080 --env-file .env -v sportzx-data:/data sportzx-disco
 ## API
 
 - `GET /health` — liveness check.
+- `POST /suggestions` — search a category and return hostnames to review. Visits none of them.
 - `POST /jobs` — submit a Tavily search and inspect approved results.
 - `GET /jobs` — recent jobs.
 - `GET /jobs/{id}` — job state.
@@ -61,7 +64,9 @@ during database initialization.
 ## Safety boundary and limitations
 
 The service does not attempt to bypass authentication, DRM, paywalls, CAPTCHA,
-geo-restrictions, or other access controls. It respects `robots.txt`, rejects
+geo-restrictions, or other access controls. It respects `robots.txt`
+(including `Crawl-delay`, with at least one second between visits to a host), keeps
+page redirects on approved hosts, rejects
 non-public DNS destinations, limits page counts and timeouts, and only inspects
 the approved exact hostname. Media references are technical observations, not
 claims of authorization or playback compatibility. It does not download media

@@ -7,15 +7,16 @@ import os
 import secrets
 import socket
 import sqlite3
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urljoin, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
 
 import httpx
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 from playwright.async_api import async_playwright
 
@@ -27,6 +28,10 @@ API_KEY = os.getenv("DISCOVERY_API_KEY", "")
 MAX_PAGES = max(1, min(int(os.getenv("DISCOVERY_MAX_PAGES", "30")), 100))
 PAGE_TIMEOUT_MS = max(3000, min(int(os.getenv("DISCOVERY_PAGE_TIMEOUT_MS", "15000")), 30000))
 USER_AGENT = "SportzXDiscoveryResearch/1.0 (+authorized-public-page-inspection)"
+MIN_HOST_INTERVAL = 1.0      # seconds between page visits to one host
+MAX_CRAWL_DELAY = 60.0       # longer robots.txt delays skip the site instead of stalling a job
+ROBOTS_TTL = 3600.0
+MAX_REDIRECTS = 5
 app = FastAPI(title="SportzX Discovery Service", version="0.1.0")
 browser_slots = asyncio.Semaphore(2)
 
@@ -65,7 +70,18 @@ def init_db() -> None:
 init_db()
 
 
-async def require_api_key(x_api_key: str | None = Header(default=None)) -> None:
+async def require_api_key(request: Request, x_api_key: str | None = Header(default=None)) -> None:
+    if not API_KEY:
+        # Without a key, only this computer may use the service.
+        client = request.client.host if request.client else ""
+        try:
+            local = ipaddress.ip_address(client).is_loopback
+        except ValueError:
+            local = False
+        if not local:
+            raise HTTPException(status_code=401,
+                                detail="Set DISCOVERY_API_KEY on the backend to allow other devices")
+        return
     if API_KEY and (not x_api_key or not secrets.compare_digest(x_api_key, API_KEY)):
         raise HTTPException(status_code=401, detail="Invalid or missing API key")
 
@@ -86,6 +102,11 @@ class JobRequest(BaseModel):
             if host not in normalized:
                 normalized.append(host)
         return normalized
+
+
+class SuggestionRequest(BaseModel):
+    category: str = Field(min_length=2, max_length=60, pattern=r"^[\w &/+-]+$")
+    limit: int = Field(default=20, ge=1, le=20)
 
 
 def clean_url(raw: str) -> str | None:
@@ -116,24 +137,96 @@ async def assert_public_host(host: str) -> None:
             raise ValueError("Private, loopback, link-local, and reserved addresses are blocked")
 
 
-async def robots_allows(url: str) -> bool:
-    parts = urlsplit(url)
-    robots_url = f"{parts.scheme}://{parts.netloc}/robots.txt"
+def http_client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(timeout=5, follow_redirects=False, headers={"User-Agent": USER_AGENT})
+
+
+# origin -> (expiry, rules); None means the site must not be crawled.
+robots_cache: dict[str, tuple[float, RobotFileParser | None]] = {}
+
+
+async def fetch_robots(origin: str) -> RobotFileParser | None:
+    """Rules for an origin, or None when they forbid crawling or can't be checked."""
     parser = RobotFileParser()
-    parser.set_url(robots_url)
+    url = f"{origin}/robots.txt"
     try:
-        async with httpx.AsyncClient(timeout=5, follow_redirects=False,
-                                     headers={"User-Agent": USER_AGENT}) as client:
-            response = await client.get(robots_url)
-        if response.status_code == 200:
-            parser.parse(response.text.splitlines())
-        elif response.status_code in (401, 403):
-            return False
-        else:
-            parser.parse([])
-        return parser.can_fetch(USER_AGENT, url)
-    except httpx.HTTPError:
-        return False
+        async with http_client() as client:
+            for _ in range(MAX_REDIRECTS + 1):
+                await assert_public_host((urlsplit(url).hostname or "").lower())
+                response = await client.get(url)
+                if response.is_redirect:
+                    url = urljoin(url, response.headers["location"])
+                    if clean_url(url) is None:
+                        return None
+                    continue
+                if response.status_code == 200:
+                    parser.parse(response.text.splitlines())
+                    return parser
+                # A missing file means no rules. Refusals, throttling, and server errors mean stop.
+                if response.status_code in (401, 403, 429) or response.status_code >= 500:
+                    return None
+                parser.parse([])
+                return parser
+    except (httpx.HTTPError, ValueError):
+        return None
+    return None
+
+
+async def robots_rules(url: str) -> RobotFileParser | None:
+    parts = urlsplit(url)
+    origin = f"{parts.scheme}://{parts.netloc}"
+    cached = robots_cache.get(origin)
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
+    rules = await fetch_robots(origin)
+    robots_cache[origin] = (time.monotonic() + ROBOTS_TTL, rules)
+    return rules
+
+
+async def robots_allows(url: str) -> bool:
+    rules = await robots_rules(url)
+    return rules is not None and rules.can_fetch(USER_AGENT, url)
+
+
+next_visit: dict[str, float] = {}
+
+
+async def wait_for_turn(url: str) -> None:
+    """Space out visits to one host, honoring its robots.txt Crawl-delay."""
+    rules = await robots_rules(url)
+    delay = max(MIN_HOST_INTERVAL, float((rules and rules.crawl_delay(USER_AGENT)) or 0))
+    if delay > MAX_CRAWL_DELAY:
+        raise ValueError("robots.txt asks for a longer crawl delay than this service supports")
+    host = (urlsplit(url).hostname or "").lower()
+    current = time.monotonic()
+    turn = max(current, next_visit.get(host, 0.0))
+    next_visit[host] = turn + delay      # reserve before sleeping, so parallel jobs queue up
+    await asyncio.sleep(turn - current)
+
+
+async def assert_crawlable(url: str, approved_hosts: set[str]) -> None:
+    host = (urlsplit(url).hostname or "").lower()
+    if host not in approved_hosts:
+        raise ValueError(f"{host or 'This address'} is not on the approved list")
+    await assert_public_host(host)
+    if not await robots_allows(url):
+        raise ValueError("robots.txt disallows inspection or could not be checked")
+
+
+async def resolve_redirects(url: str, approved_hosts: set[str]) -> str:
+    """Follow redirects one hop at a time, so none can leave the approved hosts."""
+    async with http_client() as client:
+        for _ in range(MAX_REDIRECTS + 1):
+            await assert_crawlable(url, approved_hosts)
+            await wait_for_turn(url)
+            async with client.stream("GET", url) as response:   # headers only; body is not read
+                if not response.is_redirect:
+                    return url
+                target = urljoin(url, response.headers["location"])
+            if clean_url(target) is None:
+                raise ValueError("Page redirects to an unsupported address")
+            url = target
+    raise ValueError("Too many redirects")
 
 
 def extract_search_urls(payload: dict[str, Any], limit: int) -> list[str]:
@@ -172,13 +265,32 @@ async def tavily_search(query: str, limit: int) -> list[str]:
     response.raise_for_status()
     return extract_search_urls(response.json(), limit)
 
+
+def suggest_hosts(urls: list[str]) -> list[dict[str, str]]:
+    """One suggestion per hostname, in search order."""
+    found: dict[str, str] = {}
+    for url in urls:
+        host = (urlsplit(url).hostname or "").lower()
+        if host:
+            found.setdefault(host, url)
+    return [{"host": host, "url": url} for host, url in found.items()]
+
+
+def failed_finding(url: str, error: str, status: int | None = None, blocked: int = 0) -> dict[str, Any]:
+    return {"page_url": clean_url(url), "status_code": status, "title": "",
+            "player_hints": [], "media_references": [], "iframe_urls": [],
+            "request_hosts": [], "blocked_external_requests": blocked,
+            "video_count": 0, "error": error[:500]}
+
+
 async def inspect_page(browser: Any, url: str, approved_hosts: set[str]) -> dict[str, Any]:
-    host = (urlsplit(url).hostname or "").lower()
-    if host not in approved_hosts:
-        raise ValueError("Page host is outside the approved exact-host allowlist")
-    await assert_public_host(host)
-    if not await robots_allows(url):
-        raise ValueError("robots.txt disallows inspection or could not be checked")
+    requested = url
+    try:
+        url = await resolve_redirects(url, approved_hosts)
+        await wait_for_turn(url)
+    except (ValueError, httpx.HTTPError) as exc:
+        # Report this page and let the job carry on with the others.
+        return failed_finding(requested, str(exc) or type(exc).__name__)
 
     context = await browser.new_context(
         user_agent=USER_AGENT, java_script_enabled=True,
@@ -208,11 +320,13 @@ async def inspect_page(browser: Any, url: str, approved_hosts: set[str]) -> dict
 
     await context.route("**/*", guard_request)
     status: int | None = None
-    error: str | None = None
     try:
         response = await page.goto(url, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT_MS)
         status = response.status if response else None
         await page.wait_for_timeout(1200)
+        # Scripts can navigate too: keep nothing from a page that left the approved hosts.
+        if (urlsplit(page.url).hostname or "").lower() not in approved_hosts:
+            raise ValueError("Page navigated outside the approved hosts")
         data = await page.evaluate("""() => {
           const unique = values => [...new Set(values.filter(Boolean))];
           const media = unique([
@@ -244,7 +358,7 @@ async def inspect_page(browser: Any, url: str, approved_hosts: set[str]) -> dict
         iframe_urls = [safe for raw in data.get("iframes", [])
                        if (safe := clean_url(str(raw))) is not None]
         return {
-            "page_url": clean_url(url), "status_code": status,
+            "page_url": clean_url(requested), "status_code": status,
             "title": str(data.get("title", ""))[:300],
             "player_hints": sorted(set(data.get("player_hints", []))),
             "media_references": media,
@@ -255,11 +369,7 @@ async def inspect_page(browser: Any, url: str, approved_hosts: set[str]) -> dict
             "error": None,
         }
     except Exception as exc:
-        error = str(exc)[:500]
-        return {"page_url": clean_url(url), "status_code": status, "title": "",
-                "player_hints": [], "media_references": [], "iframe_urls": [],
-                "request_hosts": [], "blocked_external_requests": len(blocked),
-                "video_count": 0, "error": error}
+        return failed_finding(requested, str(exc), status, len(blocked))
     finally:
         await context.close()
 
@@ -313,6 +423,19 @@ async def run_job(job_id: str, query: str, approved_hosts: list[str], limit: int
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok", "service": "sportzx-discovery"}
+
+
+@app.post("/suggestions", dependencies=[Depends(require_api_key)])
+async def suggest_sites(request: SuggestionRequest) -> list[dict[str, str]]:
+    """Search the web for sites in a category. Nothing is visited or trusted here:
+    the operator reviews the hostnames and approves the ones to inspect."""
+    query = f"official broadcaster website free live stream {request.category} channels"
+    try:
+        return suggest_hosts(await tavily_search(query, request.limit))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Web search failed") from exc
 
 
 @app.post("/jobs", dependencies=[Depends(require_api_key)], status_code=202)
