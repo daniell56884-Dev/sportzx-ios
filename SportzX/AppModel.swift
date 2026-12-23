@@ -17,11 +17,9 @@ final class AppModel: ObservableObject {
     @Published var lastError: String?
     @Published private(set) var favorites: Set<String>
     @Published private(set) var recent: [String]          // channel ids, most-recent first
-    @Published private(set) var siteSuggestions: [BackendSiteSuggestion] = []
-    @Published private(set) var backendDiscoveryStatus: String?
-    @Published private(set) var backendDiscoveryFindings: [BackendDiscoveryFinding] = []
-    @Published private(set) var backendDiscoveryLoading = false
-    @Published var backendDiscoveryError: String?
+    @Published private(set) var webDiscoveryReport: CrawlReport?
+    @Published private(set) var webDiscoveryLoading = false
+    @Published var webDiscoveryError: String?
 
     let registry = DiscoveryRegistry.default
     private let engine: StreamEngine
@@ -36,6 +34,9 @@ final class AppModel: ObservableObject {
         self.engine = StreamEngine(store: store)
         self.favorites = Set(UserDefaults.standard.stringArray(forKey: "sportzx.favorites") ?? [])
         self.recent = UserDefaults.standard.stringArray(forKey: "sportzx.recent") ?? []
+        if let data = UserDefaults.standard.data(forKey: "sportzx.onDeviceDiscoveryReport") {
+            self.webDiscoveryReport = try? JSONDecoder().decode(CrawlReport.self, from: data)
+        }
     }
 
     // MARK: Loading
@@ -69,61 +70,58 @@ final class AppModel: ObservableObject {
         loading = false
     }
 
-    // MARK: Remote browser discovery
+    // MARK: On-device web discovery
 
-    /// Asks the backend to search the web for sites in a category. The results are
-    /// only names to review; nothing is inspected until the user approves a site.
-    func suggestSites(baseURL: String, apiKey: String, category: String) async {
-        backendDiscoveryLoading = true
-        backendDiscoveryError = nil
-        siteSuggestions = []
-        do {
-            let client = try BackendDiscoveryClient(baseURL: baseURL, apiKey: apiKey)
-            siteSuggestions = try await client.suggestions(category: category)
-            if siteSuggestions.isEmpty { backendDiscoveryError = "No sites found for \(category)." }
-        } catch {
-            backendDiscoveryError = error.localizedDescription
-        }
-        backendDiscoveryLoading = false
-    }
-
-    /// Submits an approved-host job to the separately hosted Playwright service
-    /// and polls for persisted findings. The service, not the phone, runs Chromium.
-    func runBackendDiscovery(baseURL: String, apiKey: String, query: String,
-                             approvedHosts: Set<String>) async {
-        guard !approvedHosts.isEmpty else {
-            backendDiscoveryError = "Approve at least one exact hostname before starting browser inspection."
+    /// Searches the public web with Tavily, then inspects a bounded number of
+    /// result pages on this iPhone. No remote crawler or PC-hosted service is used.
+    /// Search results are leads, not proof that a provider is licensed.
+    func runOnDeviceDiscovery(query: String, apiKey: String) async {
+        let cleanQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard cleanQuery.count >= 2 else {
+            webDiscoveryError = "Enter a search topic."
             return
         }
-        backendDiscoveryLoading = true
-        backendDiscoveryError = nil
-        backendDiscoveryFindings = []
-        backendDiscoveryStatus = "Connecting"
+        guard !cleanKey.isEmpty else {
+            webDiscoveryError = "Enter your Tavily API key. It will be stored in this iPhone's Keychain."
+            return
+        }
+        webDiscoveryLoading = true
+        webDiscoveryError = nil
+        webDiscoveryReport = nil
+        DiscoveryKeychain.save(cleanKey)
         do {
-            let client = try BackendDiscoveryClient(baseURL: baseURL, apiKey: apiKey)
-            let created = try await client.createJob(query: query, approvedHosts: approvedHosts)
-            backendDiscoveryStatus = created.status
-            var completed = false
-            for _ in 0..<120 {
-                let snapshot = try await client.job(id: created.id)
-                backendDiscoveryStatus = snapshot.status
-                if snapshot.status == "completed" {
-                    backendDiscoveryFindings = try await client.findings(jobID: created.id)
-                    completed = true
-                    break
-                }
-                if snapshot.status == "failed" {
-                    throw BackendDiscoveryClient.ClientError.server(500, snapshot.error ?? "Discovery job failed.")
-                }
-                try await Task.sleep(nanoseconds: 2_000_000_000)
-            }
-            if !completed {
-                throw BackendDiscoveryClient.ClientError.server(408, "The job is still running. Check the backend job history.")
+            let provider = TavilyOnDeviceSearchProvider(apiKey: cleanKey)
+            let candidates = try await provider.search(query: cleanQuery, limit: 20)
+            let hosts = Set(candidates.compactMap { $0.url.host?.lowercased() })
+            let crawler = WebCrawler(http: URLSessionHTTPClient(
+                userAgent: "SportzX/1.0 (on-device public-page discovery)",
+                minIntervalPerHost: 0.5,
+                respectRobots: true
+            ))
+            let policy = CrawlPolicy(
+                allowedHosts: hosts,
+                maxPages: 30,
+                maxDepth: 1,
+                maxPageBytes: 500_000,
+                detectMediaReferences: false
+            )
+            let findings = await crawler.crawl(seeds: candidates.map(\.url), policy: policy)
+            let report = CrawlReport(searchCandidates: candidates, findings: findings)
+            webDiscoveryReport = report
+            if let data = try? JSONEncoder().encode(report) {
+                UserDefaults.standard.set(data, forKey: "sportzx.onDeviceDiscoveryReport")
             }
         } catch {
-            backendDiscoveryError = error.localizedDescription
+            webDiscoveryError = error.localizedDescription
         }
-        backendDiscoveryLoading = false
+        webDiscoveryLoading = false
+    }
+
+    func restoreOnDeviceDiscoveryReport() {
+        guard let data = UserDefaults.standard.data(forKey: "sportzx.onDeviceDiscoveryReport"),
+              let report = try? JSONDecoder().decode(CrawlReport.self, from: data) else { return }
+        webDiscoveryReport = report
     }
 
     // MARK: Sources
