@@ -119,6 +119,4 @@ API endpoints. The service is intentionally separate from the iOS app so browser
 automation does not run on the phone.
 
 See [backend/README.md](backend/README.md) for setup, Docker usage, API examples,
-and the security boundary. The backend is not yet connected to the iOS Discover
-screen; the current Swift discovery flow remains available. Backend tests run in
-the dedicated Discovery backend tests GitHub Actions workflow.
+and the security boundary. The Discover screen now includes a remote browser-inspection section. Configure the backend URL and optional API key there; the Brave key remains server-side. The original local Swift discovery flow remains available alongside it. Backend tests run in the dedicated Discovery backend tests GitHub Actions workflow.
