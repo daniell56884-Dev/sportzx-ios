@@ -79,10 +79,6 @@ final class AppModel: ObservableObject {
             discoveryError = "Enter a Brave Search API key to enable web discovery."
             return
         }
-        guard !approvedHosts.isEmpty else {
-            discoveryError = "Approve at least one exact hostname before crawling. Search candidates will still be listed."
-            // Search-only preview: an empty allowlist intentionally fetches no candidate pages.
-        }
         discoveryLoading = true
         discoveryError = nil
         let http = URLSessionHTTPClient(minIntervalPerHost: 1.5, respectRobots: true)
