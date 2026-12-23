@@ -82,13 +82,16 @@ public struct CrawlPolicy: Sendable {
     public let maxPages: Int
     public let maxDepth: Int
     public let maxPageBytes: Int
+    public let detectMediaReferences: Bool
 
     public init(allowedHosts: Set<String>, maxPages: Int = 100,
-                maxDepth: Int = 2, maxPageBytes: Int = 1_000_000) {
+                maxDepth: Int = 2, maxPageBytes: Int = 1_000_000,
+                detectMediaReferences: Bool = true) {
         self.allowedHosts = Set(allowedHosts.map { $0.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) })
         self.maxPages = min(max(maxPages, 1), 500)
         self.maxDepth = min(max(maxDepth, 0), 5)
         self.maxPageBytes = min(max(maxPageBytes, 16_384), 2_000_000)
+        self.detectMediaReferences = detectMediaReferences
     }
 
     public func permits(_ url: URL) -> Bool {
@@ -275,6 +278,7 @@ private enum HTMLPageInspector {
             } else { format = nil }
 
             if let format {
+                guard policy.detectMediaReferences else { continue }
                 // Record cross-domain media references as evidence, but never fetch
                 // them. Strip query/fragment so signed credentials are not retained.
                 var safe = URLComponents(url: resolved, resolvingAgainstBaseURL: false)
