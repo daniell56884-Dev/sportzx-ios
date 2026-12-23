@@ -22,7 +22,7 @@ struct TavilyOnDeviceSearchProvider: WebSearchProvider {
         request.timeoutInterval = 20
         request.httpBody = try JSONSerialization.data(withJSONObject: [
             "api_key": apiKey,
-            "query": query,
+            "query": "\(query) official licensed broadcaster streaming service",
             "search_depth": "advanced",
             "topic": "general",
             "max_results": min(max(limit, 1), 20),
@@ -36,14 +36,21 @@ struct TavilyOnDeviceSearchProvider: WebSearchProvider {
               let results = root["results"] as? [[String: Any]] else {
             throw SearchError.invalidResponse
         }
+        let blockedTerms = [
+            "1max", "buffstreams", "crackstreams", "sportsurge", "totalsportek",
+            "vipbox", "hesgoal", "methstreams", "markkystreams", "streameast",
+            "pirated", "unofficial stream"
+        ]
         return results.compactMap { item in
             guard let raw = item["url"] as? String,
                   let url = URL(string: raw),
                   ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
-                  url.host != nil else { return nil }
-            return SearchCandidate(url: url,
-                                   title: item["title"] as? String ?? "",
-                                   snippet: item["content"] as? String ?? "")
+                  let host = url.host?.lowercased() else { return nil }
+            let title = item["title"] as? String ?? ""
+            let snippet = item["content"] as? String ?? ""
+            let searchable = "\(host) \(title) \(snippet)".lowercased()
+            guard !blockedTerms.contains(where: { searchable.contains($0) }) else { return nil }
+            return SearchCandidate(url: url, title: title, snippet: snippet)
         }
     }
 
