@@ -4,7 +4,7 @@ import Foundation
 
 /// A candidate page returned by a configured public web-search provider.
 /// Search results are candidates only; they are not treated as authorized sources.
-public struct SearchCandidate: Sendable, Hashable {
+public struct SearchCandidate: Sendable, Hashable, Codable {
     public let url: URL
     public let title: String
     public let snippet: String
@@ -103,7 +103,7 @@ public enum DetectedMediaFormat: String, Sendable, Codable {
     case hls, dash, progressive
 }
 
-public struct DetectedMediaReference: Sendable, Hashable {
+public struct DetectedMediaReference: Sendable, Hashable, Codable {
     /// Query and fragment are removed so signed tokens are not persisted in reports.
     public let url: URL
     public let format: DetectedMediaFormat
@@ -114,7 +114,7 @@ public struct DetectedMediaReference: Sendable, Hashable {
     }
 }
 
-public struct CrawlFinding: Sendable {
+public struct CrawlFinding: Sendable, Codable {
     public let pageURL: URL
     public let statusCode: Int
     public let sameScopeLinks: [URL]
@@ -125,7 +125,7 @@ public struct CrawlFinding: Sendable {
     public let inspectedAt: Date
 }
 
-public struct CrawlReport: Sendable {
+public struct CrawlReport: Sendable, Codable {
     public let searchCandidates: [SearchCandidate]
     public let outOfScopeCandidates: [SearchCandidate]
     public let findings: [CrawlFinding]
