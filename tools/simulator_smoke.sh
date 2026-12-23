@@ -1,13 +1,15 @@
 #!/bin/bash
-# Installs the app on the iPhone Duo simulator, launches it with demo channels,
+# Installs the app on a simulator (default: iPhone Duo; pass another name as $1),
+# launches it with demo channels,
 # checks it stays running, and captures screenshots.
 set -euo pipefail
+DEVICE="${1:-iPhone Duo}"
 mkdir -p screenshots
 xcodebuild -project SportzX.xcodeproj -scheme SportzX -configuration Debug \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath build-sim \
   CODE_SIGNING_ALLOWED=NO build -quiet
-xcrun simctl list devices available | grep -i duo
-UDID=$(xcrun simctl list devices available | grep 'iPhone Duo' | tail -1 | grep -oE '[0-9A-F-]{36}')
+xcrun simctl list devices available | grep -F "$DEVICE ("
+UDID=$(xcrun simctl list devices available | grep -F "$DEVICE (" | tail -1 | grep -oE '[0-9A-F-]{36}')
 xcrun simctl boot "$UDID"
 xcrun simctl bootstatus "$UDID" -b
 xcrun simctl install "$UDID" build-sim/Build/Products/Debug-iphonesimulator/SportzX.app

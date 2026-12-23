@@ -1,0 +1,63 @@
+name: Standard IPA (Xcode 26)
+
+# Builds the unsigned IPA on Intel machines, which are far easier to get than the
+# Xcode 27 ones. It runs on iOS 17+, but iPhone Duo does not give it the entire
+# inner screen: that needs the iOS 27.1 SDK or later (see ios.yml).
+
+on:
+  push:
+    branches: [ ci/xcode-26-ipa ]
+  workflow_dispatch:
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+
+jobs:
+  ipa:
+    runs-on: macos-26-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: xcodebuild -version
+      - run: command -v xcodegen || brew install xcodegen
+      - run: xcodegen generate
+      - name: Build (unsigned) for device
+        run: |
+          xcodebuild -project SportzX.xcodeproj -scheme SportzX \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Package unsigned IPA
+        run: |
+          APP=build/Build/Products/Release-iphoneos/SportzX.app
+          SDK=$(/usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$APP/Info.plist")
+          echo "Built with SDK: $SDK"
+          lipo -archs "$APP/SportzX" | tee /dev/stderr | grep -qw arm64
+          mkdir Payload && cp -R "$APP" Payload/
+          zip -qry SportzX-xcode26-unsigned.ipa Payload
+          ls -lh SportzX-xcode26-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SportzX-xcode26-unsigned-ipa
+          path: SportzX-xcode26-unsigned.ipa
+          if-no-files-found: error
+
+  simulator:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { device: iPhone 17, name: iphone }
+          - { device: iPad Pro 13-inch (M5), name: ipad }
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: command -v xcodegen || brew install xcodegen
+      - run: xcodegen generate
+      - run: bash tools/simulator_smoke.sh "${{ matrix.device }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-${{ matrix.name }}
+          path: screenshots
+          if-no-files-found: warn
