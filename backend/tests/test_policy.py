@@ -7,6 +7,7 @@ from app.main import JobRequest, clean_url
 def test_clean_url_removes_query_and_fragment():
     assert clean_url("https://example.org/live.m3u8?token=secret#part") == "https://example.org/live.m3u8"
     assert clean_url("file:///etc/passwd") is None
+    assert clean_url("https://user:pass@example.org/private") is None
 
 
 def test_job_requires_exact_hostnames():
