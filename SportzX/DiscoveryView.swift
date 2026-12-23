@@ -6,6 +6,8 @@ import StreamKit
 struct DiscoveryView: View {
     @EnvironmentObject private var model: AppModel
     @AppStorage("sportzx.braveSearchAPIKey") private var apiKey = ""
+    @AppStorage("sportzx.discoveryBackendURL") private var backendURL = "http://127.0.0.1:8080"
+    @AppStorage("sportzx.discoveryBackendAPIKey") private var backendAPIKey = ""
     @State private var query = "public sports streaming websites"
     @State private var approvedHostsText = ""
 
@@ -48,6 +50,72 @@ struct DiscoveryView: View {
                               systemImage: "magnifyingglass")
                     }
                     .disabled(model.discoveryLoading || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || apiKey.isEmpty)
+                }
+
+                Section("Remote browser inspection") {
+                    TextField("Backend URL", text: $backendURL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                    SecureField("Backend API key (if configured)", text: $backendAPIKey)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Text("Runs Chromium and JavaScript inspection on your backend. Configure BRAVE_SEARCH_API_KEY on the backend; the Brave credential is not stored on this device.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Button {
+                        Task {
+                            await model.runBackendDiscovery(
+                                baseURL: backendURL,
+                                apiKey: backendAPIKey,
+                                query: query,
+                                approvedHosts: approvedHosts
+                            )
+                        }
+                    } label: {
+                        Label(model.backendDiscoveryLoading ? "Inspecting in backend…" : "Run remote browser inspection",
+                              systemImage: "desktopcomputer")
+                    }
+                    .disabled(model.backendDiscoveryLoading ||
+                              query.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 ||
+                              approvedHosts.isEmpty)
+                    if let status = model.backendDiscoveryStatus {
+                        LabeledContent("Backend job status", value: status.capitalized)
+                    }
+                    if let error = model.backendDiscoveryError {
+                        Text(error).font(.caption).foregroundStyle(.red)
+                    }
+                    if !model.backendDiscoveryFindings.isEmpty {
+                        Text("Browser findings · \(model.backendDiscoveryFindings.count)")
+                            .font(.subheadline.weight(.semibold))
+                        ForEach(model.backendDiscoveryFindings) { finding in
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(finding.title.isEmpty ? finding.pageUrl : finding.title)
+                                    .font(.subheadline.weight(.semibold))
+                                Text(finding.pageUrl)
+                                    .font(.caption.monospaced()).textSelection(.enabled)
+                                if let status = finding.statusCode {
+                                    Text("HTTP \(status)").font(.caption2).foregroundStyle(.secondary)
+                                }
+                                if !finding.playerHints.isEmpty {
+                                    Text("Player hints: " + finding.playerHints.joined(separator: ", "))
+                                        .font(.caption)
+                                }
+                                ForEach(finding.mediaReferences) { media in
+                                    Label("\(media.format.uppercased()) · \(URL(string: media.url)?.host ?? "unknown host")",
+                                          systemImage: "film")
+                                        .font(.caption).textSelection(.enabled)
+                                }
+                                if !finding.iframeUrls.isEmpty {
+                                    Text("\(finding.iframeUrls.count) embedded frame(s)")
+                                        .font(.caption2).foregroundStyle(.secondary)
+                                }
+                                if let error = finding.error {
+                                    Text(error).font(.caption).foregroundStyle(.orange)
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    }
                 }
 
                 if model.discoveryLoading {
