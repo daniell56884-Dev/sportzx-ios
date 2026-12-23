@@ -19,16 +19,16 @@ struct TavilyOnDeviceSearchProvider: WebSearchProvider {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 20
         request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "api_key": apiKey,
             "query": "\(query) official licensed broadcaster streaming service",
             "search_depth": "advanced",
             "topic": "general",
             "max_results": min(max(limit, 1), 20),
             "include_answer": false,
             "include_raw_content": false
-        ])
+        ] as [String: Any])
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw SearchError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else { throw SearchError.http(http.statusCode) }

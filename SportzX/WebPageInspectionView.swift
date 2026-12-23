@@ -34,7 +34,7 @@ private struct WebPageWebView: UIViewRepresentable {
     let url: URL
     @Binding var status: String
 
-    func makeCoordinator() -> Coordinator { Coordinator(status: $status) }
+    func makeCoordinator() -> Coordinator { Coordinator(url: url, status: $status) }
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
@@ -47,9 +47,19 @@ private struct WebPageWebView: UIViewRepresentable {
     func updateUIView(_ webView: WKWebView, context: Context) {}
 
     final class Coordinator: NSObject, WKNavigationDelegate {
+        private let site: String?
         @Binding private var status: String
 
-        init(status: Binding<String>) { _status = status }
+        init(url: URL, status: Binding<String>) {
+            site = Self.site(url)
+            _status = status
+        }
+
+        /// The host without "www.", so a site's usual redirect to or from www still loads.
+        private static func site(_ url: URL) -> String? {
+            guard let host = url.host?.lowercased() else { return nil }
+            return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             let script = """
@@ -88,10 +98,15 @@ private struct WebPageWebView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+                     decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+            // Embedded frames often use another host; only the page itself must stay on the site.
+            if let frame = navigationAction.targetFrame, !frame.isMainFrame {
+                decisionHandler(.allow)
+                return
+            }
             guard let target = navigationAction.request.url,
                   ["http", "https"].contains(target.scheme?.lowercased() ?? ""),
-                  target.host?.lowercased() == url.host?.lowercased() else {
+                  Self.site(target) == site else {
                 decisionHandler(.cancel)
                 return
             }

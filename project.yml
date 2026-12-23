@@ -27,6 +27,8 @@ targets:
       path: SportzX/Info.plist
       properties:
         CFBundleDisplayName: SportzX
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

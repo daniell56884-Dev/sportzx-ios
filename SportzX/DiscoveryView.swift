@@ -8,8 +8,12 @@ struct DiscoveryView: View {
     @State private var tavilyKey = ""
     @State private var query = ""
     @State private var category = "Sports"
-    @State private var selectedPageURL: URL?
-    @State private var showPageInspector = false
+    @State private var inspectedPage: InspectedPage?
+
+    private struct InspectedPage: Identifiable {
+        let url: URL
+        var id: URL { url }
+    }
 
     private static let categories = [
         "Sports", "News", "Movies", "Series", "Entertainment", "Kids",
@@ -87,8 +91,7 @@ struct DiscoveryView: View {
                                     .font(.caption)
                             }
                             Button {
-                                selectedPageURL = candidate.url
-                                showPageInspector = true
+                                inspectedPage = InspectedPage(url: candidate.url)
                             } label: {
                                 Label("Inspect page in SportzX", systemImage: "viewfinder")
                                     .font(.caption)
@@ -112,6 +115,7 @@ struct DiscoveryView: View {
                             }
                         }
                         .padding(.vertical, 4)
+                        .buttonStyle(.borderless)   // otherwise a tap on the row triggers every button in it
                     }
                 }
 
@@ -130,10 +134,6 @@ struct DiscoveryView: View {
             if tavilyKey.isEmpty { tavilyKey = DiscoveryKeychain.read() }
             model.restoreOnDeviceDiscoveryReport()
         }
-        .sheet(isPresented: $showPageInspector) {
-            if let selectedPageURL {
-                WebPageInspectionView(url: selectedPageURL)
-            }
-        }
+        .sheet(item: $inspectedPage) { WebPageInspectionView(url: $0.url) }
     }
 }
