@@ -263,7 +263,8 @@ private enum HTMLPageInspector {
                   !rawValue.lowercased().hasPrefix("javascript:"),
                   !rawValue.lowercased().hasPrefix("data:"),
                   let resolved = URL(string: rawValue, relativeTo: baseURL)?.absoluteURL,
-                  policy.permits(resolved) else { continue }
+                  let scheme = resolved.scheme?.lowercased(),
+                  scheme == "https" || scheme == "http" else { continue }
 
             let path = resolved.path.lowercased()
             let format: DetectedMediaFormat?
@@ -274,13 +275,16 @@ private enum HTMLPageInspector {
             } else { format = nil }
 
             if let format {
+                // Record cross-domain media references as evidence, but never fetch
+                // them. Strip query/fragment so signed credentials are not retained.
                 var safe = URLComponents(url: resolved, resolvingAgainstBaseURL: false)
                 safe?.query = nil
                 safe?.fragment = nil
                 if let safeURL = safe?.url, seenMedia.insert(safeURL.absoluteString).inserted {
                     result.media.append(DetectedMediaReference(url: safeURL, format: format))
                 }
-            } else if seenLinks.insert(resolved.absoluteString).inserted {
+            } else if policy.permits(resolved), seenLinks.insert(resolved.absoluteString).inserted {
+                // Only same-scope, explicitly approved pages enter the crawl queue.
                 result.links.append(resolved)
             }
         }
