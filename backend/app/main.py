@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field, field_validator
 from playwright.async_api import async_playwright
 
 DB_PATH = os.getenv("DISCOVERY_DB_PATH", "./discovery.sqlite3")
-BRAVE_API_KEY = os.getenv("BRAVE_SEARCH_API_KEY", "")
+TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "")
 API_KEY = os.getenv("DISCOVERY_API_KEY", "")
 MAX_PAGES = max(1, min(int(os.getenv("DISCOVERY_MAX_PAGES", "30")), 100))
 PAGE_TIMEOUT_MS = max(3000, min(int(os.getenv("DISCOVERY_PAGE_TIMEOUT_MS", "15000")), 30000))
@@ -47,11 +47,8 @@ def init_db() -> None:
           approved_hosts TEXT NOT NULL, created_at TEXT NOT NULL,
           updated_at TEXT NOT NULL, error TEXT
         );
-        CREATE TABLE IF NOT EXISTS candidates (
-          id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL,
-          url TEXT NOT NULL, title TEXT NOT NULL, snippet TEXT NOT NULL,
-          approved INTEGER NOT NULL, UNIQUE(job_id, url)
-        );
+        -- Remove legacy provider-result storage; search responses are processed in memory only.
+        DROP TABLE IF EXISTS candidates;
         CREATE TABLE IF NOT EXISTS findings (
           id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL,
           page_url TEXT NOT NULL, status_code INTEGER, title TEXT NOT NULL,
@@ -136,25 +133,41 @@ async def robots_allows(url: str) -> bool:
         return False
 
 
-async def brave_search(query: str, limit: int) -> list[dict[str, str]]:
-    if not BRAVE_API_KEY:
-        raise RuntimeError("BRAVE_SEARCH_API_KEY is not configured on the backend")
-    async with httpx.AsyncClient(timeout=12, follow_redirects=False) as client:
-        response = await client.get(
-            "https://api.search.brave.com/res/v1/web/search",
-            params={"q": query, "count": limit},
-            headers={"Accept": "application/json", "X-Subscription-Token": BRAVE_API_KEY},
+def extract_search_urls(payload: dict[str, Any], limit: int) -> list[str]:
+    """Extract only clean URLs from Tavily; never retain titles or snippets."""
+    urls: list[str] = []
+    for item in payload.get("results", []):
+        if not isinstance(item, dict):
+            continue
+        url = clean_url(str(item.get("url", "")))
+        if url and url not in urls:
+            urls.append(url)
+        if len(urls) >= limit:
+            break
+    return urls
+
+
+async def tavily_search(query: str, limit: int) -> list[str]:
+    if not TAVILY_API_KEY:
+        raise RuntimeError("TAVILY_API_KEY is not configured on the backend")
+    async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
+        response = await client.post(
+            "https://api.tavily.com/search",
+            json={
+                "query": query,
+                "max_results": limit,
+                "search_depth": "basic",
+                "include_answer": False,
+                "include_raw_content": False,
+            },
+            headers={
+                "Authorization": f"Bearer {TAVILY_API_KEY}",
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+            },
         )
     response.raise_for_status()
-    items = response.json().get("web", {}).get("results", [])
-    results = []
-    for item in items:
-        url = clean_url(str(item.get("url", "")))
-        if url:
-            results.append({"url": url, "title": str(item.get("title", ""))[:300],
-                            "snippet": str(item.get("description", ""))[:1000]})
-    return results
-
+    return extract_search_urls(response.json(), limit)
 
 async def inspect_page(browser: Any, url: str, approved_hosts: set[str]) -> dict[str, Any]:
     host = (urlsplit(url).hostname or "").lower()
@@ -253,18 +266,13 @@ async def run_job(job_id: str, query: str, approved_hosts: list[str], limit: int
     with db() as conn:
         conn.execute("UPDATE jobs SET status='running', updated_at=? WHERE id=?", (now(), job_id))
     try:
-        candidates = await brave_search(query, limit)
-        queue: list[str] = []
-        with db() as conn:
-            for candidate in candidates:
-                host = (urlsplit(candidate["url"]).hostname or "").lower()
-                approved = host in hosts
-                conn.execute(
-                    "INSERT OR IGNORE INTO candidates(job_id,url,title,snippet,approved) VALUES(?,?,?,?,?)",
-                    (job_id, candidate["url"], candidate["title"], candidate["snippet"], int(approved)),
-                )
-                if approved and candidate["url"] not in queue:
-                    queue.append(candidate["url"])
+        # Keep Tavily's response in memory only. Persist approved page inspections,
+        # not provider titles, snippets, scores, or raw search payloads.
+        search_urls = await tavily_search(query, limit)
+        queue = [
+            url for url in search_urls
+            if (urlsplit(url).hostname or "").lower() in hosts
+        ]
 
         async with async_playwright() as p:
             browser = await p.chromium.launch(headless=True, args=["--no-sandbox"])
