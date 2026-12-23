@@ -107,16 +107,22 @@ source type — the app isn't rewritten. Adapters must use the provided `HTTPCli
 (robots + rate limits) and must never bypass authentication, DRM, or paywalls.
 
 
-## Tavily discovery backend
+## On-device web discovery
 
-The repository includes a separately runnable FastAPI + Playwright service under
-`backend/`. It searches with Tavily, inspects only explicitly approved exact
-hostnames in Chromium, records player hints and observable media references,
-and exposes job/findings API endpoints. The Tavily API key is configured only
-on the backend as `TAVILY_API_KEY`; it is never stored in the iOS app.
+1. Open **Sources → Discover** on the iPhone.
+2. Paste a Tavily API key. Create or copy one from [Tavily](https://app.tavily.com/).
+3. Choose Sports, News, Movies, Series, Entertainment, Kids, Music, Documentary,
+   Education, Religious, or Weather. Leave the topic blank for a broad category
+   search, or enter a specific event/show/team/channel (for example, Monday Night Raw).
+4. Tap **Find sources**. Search and bounded public-page inspection run on the phone.
+5. Open a result in Safari or tap **Inspect page in SportzX** for a user-initiated
+   WKWebView inspection of JavaScript-rendered pages.
 
-See [backend/README.md](backend/README.md) for setup, Docker usage, API examples,
-and the security boundary. In Sources > Discover sites on the web, configure the backend URL and
-its `DISCOVERY_API_KEY`. Pick a category to get site suggestions, then approve
-exact hostnames before running a search. Backend tests run in the dedicated Discovery backend tests GitHub
-Actions workflow.
+The key is stored in this device's Keychain and sent directly to Tavily over HTTPS.
+Search results are not vetted for licensing automatically. SportzX does not extract
+media URLs, circumvent DRM, bypass subscriptions, or locate unauthorized copies.
+Crawling is limited to 20 search results, 30 pages, one link depth, 500 KB per page,
+and respects robots.txt. iOS may suspend work when the app is backgrounded, so keep
+Discover open while a search is running.
+
+The old `backend/` directory is legacy tooling and is not used by the iOS app.
