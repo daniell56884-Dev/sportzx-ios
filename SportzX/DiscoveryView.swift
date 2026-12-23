@@ -6,8 +6,10 @@ import StreamKit
 struct DiscoveryView: View {
     @EnvironmentObject private var model: AppModel
     @State private var tavilyKey = ""
-    @State private var query = "official live sports streaming services"
+    @State private var query = ""
     @State private var category = "Sports"
+    @State private var selectedPageURL: URL?
+    @State private var showPageInspector = false
 
     private static let categories = [
         "Sports", "News", "Movies", "Series", "Entertainment", "Kids",
@@ -32,9 +34,9 @@ struct DiscoveryView: View {
                 Picker("Category", selection: $category) {
                     ForEach(Self.categories, id: \.self) { Text($0) }
                 }
-                TextField("What do you want to find?", text: $query, axis: .vertical)
+                TextField("Optional topic, e.g. Monday Night Raw", text: $query, axis: .vertical)
                     .lineLimit(1...3)
-                Text("Search any topic within the selected category. Results can include official services, broadcasters, free ad-supported services, and public provider pages.")
+                Text("Leave the topic blank to search the selected category broadly, or enter a specific event, show, team, league, or channel. Results may include official services, broadcasters, and public provider pages.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
@@ -84,6 +86,13 @@ struct DiscoveryView: View {
                                       systemImage: "safari")
                                     .font(.caption)
                             }
+                            Button {
+                                selectedPageURL = candidate.url
+                                showPageInspector = true
+                            } label: {
+                                Label("Inspect page in SportzX", systemImage: "viewfinder")
+                                    .font(.caption)
+                            }
                             if let finding = report.findings.first(where: { $0.pageURL == candidate.url }) {
                                 HStack(spacing: 8) {
                                     if finding.containsVideoElement {
@@ -120,6 +129,11 @@ struct DiscoveryView: View {
         .task {
             if tavilyKey.isEmpty { tavilyKey = DiscoveryKeychain.read() }
             model.restoreOnDeviceDiscoveryReport()
+        }
+        .sheet(isPresented: $showPageInspector) {
+            if let selectedPageURL {
+                WebPageInspectionView(url: selectedPageURL)
+            }
         }
     }
 }
