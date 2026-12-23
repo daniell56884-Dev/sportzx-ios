@@ -90,7 +90,8 @@ private struct WebPageWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             guard let target = navigationAction.request.url,
-                  ["http", "https"].contains(target.scheme?.lowercased() ?? "") else {
+                  ["http", "https"].contains(target.scheme?.lowercased() ?? ""),
+                  target.host?.lowercased() == url.host?.lowercased() else {
                 decisionHandler(.cancel)
                 return
             }
