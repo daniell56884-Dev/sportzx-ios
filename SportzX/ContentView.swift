@@ -34,6 +34,8 @@ struct ContentView: View {
                 .tabItem { Label("Favorites", systemImage: "star.fill") }.tag("favorites")
             SourcesView()
                 .tabItem { Label("Sources", systemImage: "antenna.radiowaves.left.and.right") }.tag("sources")
+            DiscoveryView()
+                .tabItem { Label("Discover", systemImage: "globe.americas.fill") }.tag("discover")
         }
         .tint(Theme.brand)
     }
