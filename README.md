@@ -1,9 +1,12 @@
 # SportzX — native iOS streaming app + StreamKit aggregation engine
 
-A clean SwiftUI app (iOS 17+) for `com.sportzx.live`, built from the ground up,
-backed by **StreamKit** — an extensible IPTV/HLS aggregation engine. Channels come
-from sources **you add, opt into, or configure** (your own playlists, a provider
-API you run, or opt-in public directories). The iOS app exposes a Tavily-backed web-discovery workspace under Sources > Discover sites on the web. Search runs on a separately hosted backend; only exact hostnames the operator explicitly approves are inspected. The Tavily API key remains server-side. It never bypasses auth, DRM, paywalls, or other access controls.
+A clean SwiftUI app (iOS 17+) for `com.sportzx.live`, backed by **StreamKit**.
+The discovery workspace searches with Tavily directly from the iPhone, stores the
+Tavily key in iOS Keychain, and inspects bounded public pages locally with
+URLSession. User-initiated WKWebView inspection supports JavaScript-rendered pages.
+No PC, FastAPI service, Docker host, or Playwright server is required by the app.
+Discovery results are leads for review, not proof of licensing; SportzX does not
+extract stream URLs or bypass authentication, DRM, subscriptions, or paywalls.
 
 > This is your own app against sources you are authorized to use. You are
 > responsible for the licensing/legality of any source you add; the engine
@@ -19,11 +22,11 @@ API you run, or opt-in public directories). The iOS app exposes a Tavily-backed 
   not-checked) **without downloading media**; persistent source store with
   provenance, confidence, last-verified, and error history; opt-in public directory
   registry; refresh.
-- **Scoped web discovery backend:** Tavily Search integration, exact-host allowlisting,
-  bounded public-page inspection in Playwright/Chromium, video/iframe detection,
-  common player hints, and HLS/DASH/progressive reference detection. Raw Tavily
-  search payloads, titles, snippets, and scores are not persisted. Only approved
-  hostnames are inspected; media references are observations and are not fetched.
+- **On-device web discovery:** Tavily Search API calls from the iPhone, Keychain-backed
+  credentials, bounded URLSession crawling of search-result hosts, robots.txt-aware
+  page access, same-host link traversal, and video/iframe/player-hint detection.
+  Media URLs are deliberately not extracted or stored. Tap a result to inspect a
+  JavaScript-rendered public page in WKWebView; this remains user-initiated.
 - **App UI:** Home (search + category chips + recently-watched + grid), Live TV,
   Categories, Favorites, and a **Sources** tab to add playlists, enable opt-in
   directories, see per-source health, toggle, refresh, and remove. Channel detail
