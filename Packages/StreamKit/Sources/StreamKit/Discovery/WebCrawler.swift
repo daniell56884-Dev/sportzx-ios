@@ -240,7 +240,7 @@ private enum HTMLPageInspector {
         let knownPlayers = ["video.js", "videojs", "jwplayer", "shaka-player", "dashjs", "hls.js", "plyr", "clappr"]
         result.playerHints = knownPlayers.filter { lower.contains($0) }
 
-        let tagPattern = #"(?is)<(?:a|iframe|video|source|script|link)\b[^>]*>"#
+        let tagPattern = #"(?is)<(?:a|iframe|video|source)\b[^>]*>"#
         let attributePattern = #"(?i)\b(?:href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#
         guard let tagRegex = try? NSRegularExpression(pattern: tagPattern),
               let attributeRegex = try? NSRegularExpression(pattern: attributePattern) else { return result }
