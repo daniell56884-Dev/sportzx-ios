@@ -1,7 +1,7 @@
 import ipaddress
 import pytest
 
-from app.main import JobRequest, clean_url
+from app.main import JobRequest, clean_url, extract_search_urls
 
 
 def test_clean_url_removes_query_and_fragment():
@@ -24,3 +24,25 @@ def test_rejects_host_values_that_are_not_hostnames(host):
 def test_private_address_is_not_global():
     assert not ipaddress.ip_address("127.0.0.1").is_global
     assert not ipaddress.ip_address("10.0.0.1").is_global
+
+
+def test_tavily_results_are_reduced_to_clean_urls_only():
+    payload = {
+        "results": [
+            {"url": "https://example.org/watch?token=secret", "title": "Sensitive title", "content": "snippet"},
+            {"url": "https://example.org/watch", "title": "Duplicate"},
+            {"url": "javascript:alert(1)", "title": "Invalid"},
+            {"url": "https://second.example/live"},
+        ]
+    }
+    assert extract_search_urls(payload, 10) == [
+        "https://example.org/watch",
+        "https://second.example/live",
+    ]
+
+
+def test_tavily_results_respect_requested_limit():
+    payload = {"results": [
+        {"url": "https://one.example/"}, {"url": "https://two.example/"},
+    ]}
+    assert extract_search_urls(payload, 1) == ["https://one.example/"]
